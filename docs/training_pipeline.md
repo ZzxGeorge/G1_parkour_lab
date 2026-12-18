@@ -23,6 +23,8 @@
 
 在装好 Isaac Lab 和项目依赖的 Linux 环境中，从仓库根目录运行 Bash。下文的 `RUNS` 需要在每个新终端重新设置。各阶段完成后，把示例中的 `<…>` 换成实际运行目录名，按回放效果选择对应的 `model_*.pt`。环境数、轮数和示例权重编号都可以调整。
 
+阶段 3 至 5 的示例显式写出默认比例 `--loco_env_fraction 0.50`，新训练可省略该参数。复现实验时可参考[已导出模型的训练记录](../README.md#已导出模型的训练记录)选择上游权重。
+
 ```bash
 RUNS="$PWD/logs/instinct_rl"
 ```
@@ -74,11 +76,11 @@ bash train.sh --task Instinct-Unified-Height-Dagger-Hist5-G1-v0 \
 HEIGHT_STUDENT="$RUNS/g1_unified_height_dagger_hist5/<高程蒸馏目录>/model_10000.pt"
 
 bash train.sh --task Instinct-Masked-Transition-PPO-Hist5-G1-v0 \
-  --init_checkpoint "$HEIGHT_STUDENT" --loco_env_fraction 0.30 \
+  --init_checkpoint "$HEIGHT_STUDENT" --loco_env_fraction 0.50 \
   --headless --num_envs 4096 --max_iterations 30000
 ```
 
-这里使用 **Masked Transition** 任务。阶段 3、4、5 共享两类环境。`--loco_env_fraction 0.30` 将约 30% 分给 Loco，剩余 70% 分给 Transition。该值要在 0 和 1 之间，并行环境至少 2 个。
+这里使用 **Masked Transition** 任务。阶段 3、4、5 共享两类环境，默认 Loco 和 Transition 各占 50%。`--loco_env_fraction` 必须大于 0 且小于 1，并行环境至少 2 个。偶数个环境可精确平分。
 
 - Loco 采样速度指令，包含零指令站立。Transition 的速度指令固定为 `[1, 0, 0]`。
 - Transition 按机器人根节点到箱体前侧的有符号距离单向切换 `loco → climb → loco`。入口、出口分别取 NPZ 动作进度 12% 与末帧的根节点位置。进入 climb 后参考时钟按控制时间前进。若直接从翻越中段重置，则从采样到的参考时刻开始。
@@ -90,7 +92,7 @@ bash train.sh --task Instinct-Masked-Transition-PPO-Hist5-G1-v0 \
 HEIGHT_TEACHER="$RUNS/g1_masked_transition_ppo_hist5/<高程PPO目录>/model_30000.pt"
 
 bash train.sh --task Instinct-Unified-Depth-Dagger-G1-v0 \
-  --teacher_checkpoint "$HEIGHT_TEACHER" --loco_env_fraction 0.30 \
+  --teacher_checkpoint "$HEIGHT_TEACHER" --loco_env_fraction 0.50 \
   --headless --num_envs 128 --max_iterations 10000
 ```
 
@@ -104,7 +106,7 @@ bash train.sh --task Instinct-Unified-Depth-Dagger-G1-v0 \
 DEPTH_STUDENT="$RUNS/g1_unified_depth_dagger/<深度蒸馏目录>/model_10000.pt"
 
 bash train.sh --task Instinct-Masked-Transition-Depth-PPO-G1-v0 \
-  --init_checkpoint "$DEPTH_STUDENT" --loco_env_fraction 0.30 \
+  --init_checkpoint "$DEPTH_STUDENT" --loco_env_fraction 0.50 \
   --headless --num_envs 128 --max_iterations 30000
 ```
 
@@ -157,7 +159,7 @@ bash play.sh --task Instinct-Masked-Transition-Depth-PPO-G1-Play-v0 \
 ```bash
 bash train.sh --task Instinct-Masked-Transition-Depth-PPO-G1-v0 \
   --resume --load_run "$DEPTH_RUN" --checkpoint "$DEPTH_MODEL" \
-  --loco_env_fraction 0.30 --headless --num_envs 128 --max_iterations 1000
+  --loco_env_fraction 0.50 --headless --num_envs 128 --max_iterations 1000
 ```
 
 - `--resume` 和 `--init_checkpoint` 互斥。阶段 2 续训仍需两位教师的环境变量，阶段 4 续训仍需 `--teacher_checkpoint`。

@@ -109,7 +109,7 @@ class MaskedMonitorsCfg:
 class G1MaskedTransitionPpoEnvCfg(G1OmniLocoEnvCfg):
     scene: MaskedSceneCfg = MaskedSceneCfg(num_envs=1024, env_spacing=16.)
     monitors: MaskedMonitorsCfg = MaskedMonitorsCfg()
-    loco_env_fraction = 0.30  # Remaining environments are Transition.
+    loco_env_fraction = 0.50  # Remaining environments are Transition.
     motion_npz_path = str(climb.CLIMB_DIR / climb.CLIMB_FILE)
     motion_start_fraction = 0.12
     mask_entry_s_m: float | None = None

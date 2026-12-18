@@ -4,7 +4,7 @@
 
 ## 分组与参考对齐
 
-训练时 `loco_env_fraction = 0.30`。纯 Loco 组沿用 OmniLoco 的指令范围，每 10 秒重采样，静止指令概率为 0.30。Transition 组占 70%，从接近箱子到到达目标始终使用 `[1, 0, 0]`。可用 `--loco_env_fraction` 覆盖训练比例。
+阶段 3 至 5 默认使用 `loco_env_fraction = 0.50`，纯 Loco 和 Transition 各占 50%。纯 Loco 组沿用 OmniLoco 的指令范围，每 10 秒重采样，静止指令概率为 0.30。Transition 从接近箱子到到达目标始终使用 `[1, 0, 0]`。训练和回放均可用 `--loco_env_fraction` 覆盖比例。回放若读取了旧的环境配置，可显式传入 `--loco_env_fraction 0.50`。
 
 设 `s = dot(pelvis - box_center, forward) + box_thickness / 2`。箱体前侧面为零，前方为负，沿穿越方向为正。入口和出口由 [TransitionMotion](../source/instinctlab/instinctlab/tasks/shadowing/perceptive/config/g1/masked_transition_motion.py) 从所选 NPZ 计算。运行 `python scripts/tools/inspect_masked_transition.py` 可检查当前数据。
 
