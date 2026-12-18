@@ -1,0 +1,12 @@
+* text=auto
+*.sh text eol=lf
+*.py text eol=lf
+*.md text eol=lf
+*.yaml text eol=lf
+*.toml text eol=lf
+*.urdf text eol=lf
+*.npz binary
+*.npy binary
+*.bin binary
+*.stl binary
+*.STL binary

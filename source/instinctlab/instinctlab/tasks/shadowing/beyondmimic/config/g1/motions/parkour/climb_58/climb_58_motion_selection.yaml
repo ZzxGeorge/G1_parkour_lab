@@ -1,0 +1,13 @@
+selected_files:
+  - file: climb_58_clip_00_retargeted.npz
+    weight: 1.0
+  - file: climb_58_clip_01_retargeted.npz
+    weight: 1.0
+  - file: climb_58_clip_02_retargeted.npz
+    weight: 1.0
+  - file: climb_58_clip_03_retargeted.npz
+    weight: 1.0
+  - file: climb_58_clip_04_retargeted.npz
+    weight: 1.0
+  - file: climb_58_clip_05_retargeted.npz
+    weight: 1.0
