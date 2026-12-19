@@ -51,7 +51,9 @@ class LocoTrackingMonitorTerm(MonitorTerm):
         for index, joint_name in enumerate(robot.joint_names):
             log[f"joint_error_rmse/{joint_name}"] = torch.sqrt(torch.mean(joint_error[:, index].square()))
 
-        ranges = ((-0.5, 1.0), (-0.5, 0.5), (-1.0, 1.0))
+        # Preserve historical PPO bins. The AMP command term advertises its wider envelope.
+        term = self._env.command_manager.get_term("base_velocity")
+        ranges = getattr(term, "tracking_ranges", ((-0.5, 1.0), (-0.5, 0.5), (-1.0, 1.0)))
         for axis_index, (axis, limits) in enumerate(zip(("vx", "vy", "wz"), ranges)):
             edges = torch.linspace(limits[0], limits[1], 4, device=command.device)
             for bin_index, bin_name in enumerate(self._BIN_NAMES):

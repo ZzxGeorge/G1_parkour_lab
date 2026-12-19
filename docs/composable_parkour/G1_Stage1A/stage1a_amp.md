@@ -9,11 +9,11 @@
 
 AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 14 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
 
-**新版本须从头训练。** 训练目录名含 `G1OmniLocoAMP_LocoV2_Front`。保留原有全图权重及日志，623 维 Actor 和归一化器与本版 368 维输入不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
+**新版本须从头训练。** 训练目录名含 `G1OmniLocoAMP_LocoV2_Front_CmdV3`。保留原有全图权重及日志，623 维 Actor 和归一化器与本版 368 维输入不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
 
 ## 1. 训练机与数据
 
-下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。Git 不包含原始 AMP 动作库和权重。
+下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。本版 Git 已包含 117 条训练动作，权重仍由每台训练机独立保管。
 
 ```bash
 conda activate isaaclab
@@ -28,50 +28,23 @@ python scripts/instinct_rl/check_amp_configs.py --headless
 
 `-P` 适用于训练机 Python 3.11，避免 `scripts/instinct_rl` 在安装检查时掩盖源码包。配置检查会启动 AppLauncher 并依次实例化两条路线的配置，不建场景。检查会先创建 AMP 配置并确认不会加载旧配置，再验证原 PPO 的指令、终止、执行器和策略接口不受影响，分别核验两条路线的奖励和扫描网格。AMP 的 272 个局部坐标应逐行对应原 527 点网格中 x ≥ 0 的部分。
 
-### PHP 公开数据
+### 随仓库拉取的动作
 
-默认读取 `php_parkour/php-motions-locomotion-v1`。已有缓存无需重下。若缺少上游目录，仅在**新目录**准备固定版本。随后只取行走组件。保留[上游许可及来源说明](../../assets.md)。
-
-```bash
-if [ ! -e php_parkour ]; then
-  git clone https://github.com/amazon-far/php_parkour.git php_parkour &&
-    git -C php_parkour checkout --detach c7c9ce3fc75a8754a7e403c58de3b6933254d01b
-fi
-PHP="$PWD/php_parkour/php-motions-locomotion-v1"
-if [ ! -e "$PHP" ]; then
-  python php_parkour/scripts/download_assets.py motions-locomotion --destination "$PHP"
-fi
-python php_parkour/scripts/download_assets.py motions-locomotion --destination "$PHP" --verify
-MOTIONS="$PHP"
-```
-
-核验错误时先检查目录与版本，保留原数据。上游清单校验解压文件，压缩包校验值和实测计数见报告。PHP 单独使用时应为 100 条、71,042 帧、70,942 对。此方案能跑通全套训练，缺乏持续后退、独立侧移和原地转向示范，这些指令仍按独立的行走任务奖励训练。
-
-### 推荐合并本地 WalkandRun
-
-如有已获授权的数据，在训练机保留末级目录名 `WalkandRun`。例如在项目忽略的 `.local_archive/WalkandRun` 放入这 17 个 NPZ 后，执行下列命令。若训练机只有 PHP，跳过这一段并保持上面的 `MOTIONS`。不要混用两份镜像或加入越障、起身动作。
+训练和审计默认读取 [data/amp_locomotion](../../../data/amp_locomotion/README.md)。应有 100 条 PHP 和 17 条 WalkandRun 共 78,459 帧、78,342 对。无需额外下载，也不要再拼入本地镜像。若终端曾设置过旧路径，可用下列命令显式选定本版数据。
 
 ```bash
-WALK="$PWD/.local_archive/WalkandRun"
-MOTIONS="$PHP;$WALK"
-```
-
-多目录使用分号并加引号。除默认 PHP 路径外，训练和恢复都通过本次命令的 `AMP_MOTION_DIR` 指明数据。源码按名称重排关节，未附带名称的 WalkandRun 必须通过 Rev10 逐帧几何校验。合并后应为 117 条、78,459 帧、78,342 对。当前组合仍缺少持续原地左转示范。
-
-```bash
+MOTIONS="$PWD/data/amp_locomotion"
 python scripts/tools/audit_amp_motions.py --path "$MOTIONS"
 AMP_MOTION_DIR="$MOTIONS" python -B -m unittest discover -s scripts/tests
 ```
 
-审计支持 `--json`。Windows 在仓库根目录可以直接复查本次合并结果。
+仅使用 PHP 做对照时可改为 `MOTIONS="$PWD/data/amp_locomotion/php"`，此时应为 100 条、70,942 对。也可通过 `AMP_MOTION_DIR` 指定自备路径，多个目录以分号分隔并加引号。恢复时沿用原运行的数据。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
 
-```powershell
-$py = (Get-Command python).Source
-$data = 'php_parkour/php-motions-locomotion-v1;../../amp/AMP_mjlab/src/assets/motions/g1/amp/WalkandRun'
-& $py -B scripts/tools/audit_amp_motions.py --path $data
-& $py -I -S -B scripts/check_repo.py
-& $py -B -m unittest discover -s scripts/tests
-```
+### CmdV3 指令课程
+
+- 机体系前进范围 −0.5～1.5 m/s，横移 ±0.5 m/s，偏航 ±1.5 rad/s。每次换令仅抽一个类别，站立、纯前进、原地转向、低速微调、全向混合依次为 15%、30%、15%、15%、25%。
+- 计划总长为每个环境 492,000 个控制步，即 20,500 轮 × 24 步。换令时限从 5～10 s 线性过渡到 2～5 s。可在训练命令末尾用 `env.commands.base_velocity.curriculum_steps=492000` 指定基准。单次 `--max_iterations` 只控制运行轮数。续训保持相同基准。
+- 查看 `Train/Commands/steps`、`progress`、`hold_min_s`、`hold_max_s`。同前缀下 `reset_count` 和 `timed_count` 分别统计重置及定时换令。`reset/*` 与 `timed/*` 是各类计数，`sent/*` 按实际控制步统计。短窗口的换令次数与指令持续时间不同，类别占比应汇总多轮计数再计算。
 
 ## 2. 单卡冒烟与基线保护
 
@@ -96,7 +69,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --load_run "${SMOKE_RUN}$" --checkpoint 'model_20\.pt$' --max_iterations 2 --run_name smoke_resume
 ```
 
-续训应写到新目录，并得到 `model_22.pt`。还可在独立目录回归旧任务，确认不需要 AMP 数据。旧任务烟测不必与 AMP 并行。
+续训应在新目录得到 `model_22.pt`。读取 `model_20.pt` 时应提示 `[AMP commands] restored step 480/492000`，两轮后为 528 步。还可在独立目录回归旧任务，确认不需要 AMP 数据。旧任务烟测不必与 AMP 并行。
 
 ```bash
 env -u AMP_MOTION_DIR CUDA_VISIBLE_DEVICES="$GPU" bash train.sh \
@@ -113,9 +86,9 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-从头训练不传 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_amp_obs368_scale1/`。零风格消融时另开一次新训练，在命令末尾追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器，保留 AMP 环境自己的 14 项任务奖励。这一消融用于比较同一奖励下有无风格约束的影响。原纯 PPO 仍使用原 ID 和原实验目录。
+从头训练不传 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_amp_obs368_scale1/`。零风格消融时另开一次新训练，在命令末尾追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器，保留 AMP 环境自己的 14 项任务奖励。这一消融用于比较同一奖励下有无风格约束的影响。原纯 PPO 仍使用原 ID 和原实验目录。
 
-同阶段恢复时指定实际运行和模型，保持同一动作库。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
+同阶段恢复时指定实际运行和模型，保持同一动作库。旧 368 维固定时限试跑若切到 CmdV3 会警告并按迭代号估算起点，需单列为分段实验。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
 
 ```bash
 AMP_RUN="$ROOT/<实际正式训练目录名>"

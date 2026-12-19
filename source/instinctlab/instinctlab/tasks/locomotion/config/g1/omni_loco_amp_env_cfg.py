@@ -28,9 +28,7 @@ from instinctlab.assets.unitree_g1 import G1_29DOF_REV10_PELVIS_CFG, beyondmimic
 from instinctlab.envs import InstinctRlEnv
 from instinctlab.monitors import MonitorTermCfg
 from instinctlab.tasks.locomotion.mdp import LocoTrackingMonitorTerm, amp_rewards
-
-
-COMMAND_RANGES = ((-0.5, 1.0), (-0.5, 0.5), (-1.5, 1.5))
+from instinctlab.tasks.locomotion.mdp.amp_commands import COMMAND_RANGES, AmpVelocityCommand, AmpVelocityCommandCfg
 
 
 @configclass
@@ -73,13 +71,13 @@ class AmpActionsCfg:
 
 @configclass
 class AmpCommandsCfg:
-    base_velocity = mdp.UniformVelocityCommandCfg(
-        asset_name="robot", resampling_time_range=(10.0, 10.0),
+    base_velocity = AmpVelocityCommandCfg(
+        asset_name="robot",
         rel_standing_envs=0.15, rel_heading_envs=0.0, heading_command=False,
         heading_control_stiffness=0.5, debug_vis=True,
         ranges=mdp.UniformVelocityCommandCfg.Ranges(
             lin_vel_x=COMMAND_RANGES[0], lin_vel_y=COMMAND_RANGES[1],
-            ang_vel_z=COMMAND_RANGES[2], heading=(-math.pi, math.pi),
+            ang_vel_z=COMMAND_RANGES[2],
         ),
     )
 
@@ -280,7 +278,7 @@ class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.scene.contact_forces.update_period = self.sim.dt
-        self.run_name = "G1OmniLocoAMP_LocoV2_Front"
+        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3"
 
 
 @configclass
@@ -323,10 +321,16 @@ class G1OmniLocoAmpEnv(InstinctRlEnv):
             raise RuntimeError("AMP state pairs require a 50 Hz control loop with decimation 4.")
         cmd = self.cfg.commands.base_velocity
         ranges = (cmd.ranges.lin_vel_x, cmd.ranges.lin_vel_y, cmd.ranges.ang_vel_z)
-        if (tuple(map(tuple, ranges)) != COMMAND_RANGES or tuple(cmd.resampling_time_range) != (10.0, 10.0)
+        if (not isinstance(self.command_manager.get_term("base_velocity"), AmpVelocityCommand)
+                or tuple(map(tuple, ranges)) != COMMAND_RANGES
+                or tuple(cmd.group_probabilities) != (0.15, 0.30, 0.15, 0.15, 0.25)
+                or tuple(cmd.resampling_time_range) != (5.0, 10.0)
+                or tuple(cmd.final_resampling_time_range) != (2.0, 5.0)
                 or cmd.heading_command or cmd.rel_heading_envs != 0 or not math.isclose(cmd.rel_standing_envs, 0.15)
                 or self.curriculum_manager.active_terms):
             raise RuntimeError("Unexpected AMP teacher command distribution or curriculum.")
+        print(f"[AMP commands] groups={cmd.group_probabilities}, linear hold "
+              f"{cmd.resampling_time_range} -> {cmd.final_resampling_time_range} s over {cmd.curriculum_steps} steps")
         actuators = self.cfg.scene.robot.actuators
         if tuple(actuators) != tuple(beyondmimic_g1_29dof_actuators) or any(
             actuators[name].to_dict() != expected.to_dict() for name, expected in beyondmimic_g1_29dof_actuators.items()

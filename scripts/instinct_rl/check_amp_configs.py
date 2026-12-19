@@ -1,6 +1,7 @@
 """Check OmniLoco Gym registrations and effective configs without building a scene."""
 
 import argparse
+import math
 import os
 import sys
 from importlib import import_module
@@ -22,17 +23,38 @@ def check_configs():
 
     import gymnasium as gym
     import torch
+    from isaaclab.envs import mdp
     from isaaclab.managers import ObservationTermCfg, RewardTermCfg
     from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
     from instinct_rl.amp_features import validate_front_scan
 
     import instinctlab.tasks  # noqa: F401
     from instinctlab.tasks.locomotion.config.g1 import omni_loco_amp_env_cfg as independent
+    from instinctlab.tasks.locomotion.mdp.amp_commands import AmpVelocityCommand, AmpVelocityCommandCfg
 
     check = TestCase()
 
     def terms(group):
         return tuple(name for name, value in vars(group).items() if isinstance(value, ObservationTermCfg))
+
+    def check_commands(commands, amp):
+        check.assertEqual(tuple(commands.to_dict()), ("base_velocity",))
+        cmd = commands.base_velocity
+        check.assertIs(type(cmd), AmpVelocityCommandCfg if amp else mdp.UniformVelocityCommandCfg)
+        check.assertIs(cmd.class_type, AmpVelocityCommand if amp else mdp.UniformVelocityCommand)
+        check.assertIsInstance(cmd, mdp.UniformVelocityCommandCfg)
+        check.assertEqual(cmd.asset_name, "robot")
+        check.assertEqual((cmd.heading_control_stiffness, cmd.debug_vis), (0.5, True))
+        check.assertEqual((cmd.rel_standing_envs, cmd.rel_heading_envs, cmd.heading_command), (0.15, 0.0, False))
+        check.assertEqual(cmd.ranges.lin_vel_x, (-0.5, 1.5 if amp else 1.0))
+        check.assertEqual(cmd.ranges.lin_vel_y, (-0.5, 0.5))
+        check.assertEqual(cmd.ranges.ang_vel_z, (-1.5, 1.5))
+        check.assertEqual(cmd.ranges.heading, None if amp else (-math.pi, math.pi))
+        check.assertEqual(cmd.resampling_time_range, (5.0, 10.0) if amp else (10.0, 10.0))
+        if amp:
+            check.assertEqual(cmd.final_resampling_time_range, (2.0, 5.0))
+            check.assertEqual(cmd.curriculum_steps, 20500 * 24)
+            check.assertEqual(cmd.group_probabilities, (0.15, 0.30, 0.15, 0.15, 0.25))
 
     def check_scan(scan, front_only):
         check.assertEqual(scan.prim_path, "{ENV_REGEX_NS}/Robot/torso_link")
@@ -60,6 +82,7 @@ def check_configs():
         agent = load_cfg_from_registry(task_id, "instinct_rl_cfg_entry_point")
         env.validate()
         agent.validate()
+        check_commands(env.commands, task == AMP)
         entry = gym.spec(task_id).entry_point
         if isinstance(entry, str):
             module, name = entry.split(":")
@@ -109,7 +132,7 @@ def check_configs():
             expected["observations"]["policy"]["enable_corruption"] = False
             expected["events"]["push_robot"] = None
         for key in (
-            "actions", "observations", "commands", "terminations", "events", "scene", "sim", "monitors",
+            "actions", "observations", "terminations", "events", "scene", "sim", "monitors",
             "decimation", "episode_length_s", "curriculum",
         ):
             check.assertEqual(actual[key], expected[key], key)
@@ -140,6 +163,7 @@ def check_configs():
     check.assertEqual(agent, agent_before)
 
     # Probe nested mutable defaults before constructing the baseline again.
+    commands_before = amp.commands.to_dict()
     amp.commands.base_velocity.ranges.lin_vel_x = (0.0, 0.0)
     amp.scene.height_scanner.offset.pos = (0.0, 0.0, 0.0)
     rewards_before = amp.rewards.to_dict()
@@ -148,6 +172,8 @@ def check_configs():
     runner.policy.actor_hidden_dims[0] = 1
     old_play, old_runner = load(BASE, play=True)
     compare_contract(old_play, play, play=True)
+    check.assertEqual(play.commands.to_dict(), commands_before)
+    check.assertEqual(old_play.commands.to_dict(), env_before["commands"])
     check.assertEqual(play.rewards.to_dict(), rewards_before)
     check.assertEqual(play_runner.algorithm.to_dict(), old_runner.algorithm.to_dict())
     check.assertEqual(play_runner.policy.to_dict(), ppo.policy.to_dict())
@@ -161,6 +187,7 @@ def check_configs():
         check.assertEqual(agent.to_dict(), agent_before)
     fresh, fresh_runner = load(AMP)
     compare_contract(baseline, fresh)
+    check.assertEqual(fresh.commands.to_dict(), commands_before)
     check.assertEqual(fresh.rewards.to_dict(), rewards_before)
     check.assertEqual(fresh_runner.policy.to_dict(), ppo.policy.to_dict())
     print("[PASS] Independent AMP (272 rays, 368 inputs) and PPO (527 rays, 623 inputs) configs and Play entries.")

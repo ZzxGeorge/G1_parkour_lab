@@ -4,7 +4,7 @@ import os
 
 from isaaclab.utils import configclass
 
-from instinct_rl.amp_features import AMP_POLICY_DIM
+from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH
 from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
 from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
@@ -13,7 +13,7 @@ from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
 @configclass
 class OmniLocoAmpAlgorithmCfg(AlgorithmCfg):
     class_name = "OmniLocoAmpPPO"
-    motion_dir: str = "php_parkour/php-motions-locomotion-v1"
+    motion_dir: str = DEFAULT_MOTION_PATH
     discriminator_reward_coef: float = 0.002  # per control step, no second dt
     discriminator_loss_func: str = "BCEWithLogitsLoss"
     discriminator_reward_type: str = "log"

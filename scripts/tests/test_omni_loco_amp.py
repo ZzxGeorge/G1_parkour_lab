@@ -20,8 +20,9 @@ sys.path.insert(0, str(ROOT / "source/instinct_rl"))
 
 from instinct_rl.algorithms import OmniLocoAmpPPO, PPO
 from instinct_rl.algorithms.heterogeneous_dagger import TeacherAdapter, TeacherSpec
-from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS, G1_JOINT_ORDER, validate_front_scan
+from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, G1_JOINT_ORDER, validate_front_scan
 from scripts.instinct_rl.eval_amp_loco import check_teacher
+from scripts.tests.test_amp_commands import make_term
 
 # These optional imports are unused in this test (no logger, no checkpoint surgery).
 with patch.dict(sys.modules, {"tensorboardX": SimpleNamespace(SummaryWriter=None),
@@ -29,7 +30,7 @@ with patch.dict(sys.modules, {"tensorboardX": SimpleNamespace(SummaryWriter=None
     from instinct_rl.runners.on_policy_runner import OnPolicyRunner
 
 POLICY = {name: (width,) for name, width in AMP_POLICY_TERMS}
-MOTIONS = os.environ.get("AMP_MOTION_DIR", str(ROOT / "php_parkour/php-motions-locomotion-v1"))
+MOTIONS = os.environ.get("AMP_MOTION_DIR") or str(ROOT / DEFAULT_MOTION_PATH)
 
 
 def config(coef=0.002, steps=2, ppo_only=False):
@@ -85,6 +86,31 @@ class VectorFixture:
         if self.amp:
             infos["observations"]["amp"][0, 0] = float("nan")
         return obs, -0.01 * action.square().sum(1, keepdim=True), done, infos
+
+
+class CommandFixture(VectorFixture):
+    """Drive the real AMP command sampler on synthetic robot transitions."""
+
+    def __init__(self, size=32):
+        super().__init__(size)
+        self.term = make_term(size)
+        self.unwrapped = SimpleNamespace(command_manager=SimpleNamespace(get_term=lambda _: self.term))
+
+    def reset(self):
+        self.term.reset()
+        return self.get_observations()
+
+    def get_observations(self):
+        obs, info = super().get_observations()
+        obs[:, 272:275] = self.term.vel_command_b
+        info["observations"]["amp"][:, -3:] = self.term.vel_command_b
+        return obs, info
+
+    def step(self, action):
+        self.term._env.common_step_counter += 1
+        self.term.reset(torch.arange(2))  # same two auto-resets as VectorFixture
+        self.term.compute(.02)
+        return super().step(action)
 
 
 def rollout(runner):
@@ -232,6 +258,33 @@ class AmpTests(unittest.TestCase):
             self.assertNotIn("discriminator", runner.alg.state_dict())
         self.assertIs(type(runner.alg), PPO)
 
+    def test_command_clock_survives_periodic_save_and_zero_style(self):
+        cfg = config(coef=0, steps=24)
+        runner = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
+        # A periodic save may be labelled before the iteration counter advances.
+        runner.env.term._env.common_step_counter = 19 * 24
+        runner.current_learning_iteration = 19
+        rollout(runner)
+        _, stats = runner.alg.update(19)
+        self.assertEqual(stats["Commands/steps"], 480)
+        self.assertEqual(stats["Commands/reset_count"], 32 + 23 * 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "model_19.pt"
+            runner.save(path)
+            resumed = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
+            resumed.load(path)
+            self.assertEqual(resumed.env.term.completed_steps, 480)
+            for iteration in (20, 21):
+                rollout(resumed)
+                _, stats = resumed.alg.update(iteration)
+            self.assertEqual(stats["Commands/steps"], 528)
+            self.assertAlmostEqual(stats["Commands/progress"].item(), 528 / 492000)
+            legacy = torch.load(path, weights_only=True)
+            legacy.pop("command_curriculum")
+            with self.assertWarnsRegex(UserWarning, "Switching legacy AMP"):
+                resumed.alg.load_state_dict(legacy)
+            self.assertEqual(resumed.env.term.completed_steps, 19 * 24)
+
     def test_style_returns_end_at_reset_and_survive_rollout_boundary(self):
         runner = self.runner()
         alg = runner.alg
@@ -248,11 +301,10 @@ class AmpTests(unittest.TestCase):
         torch.testing.assert_close(stats["AMP/return_style_raw"], pending[1] / 16)
         self.assertEqual(alg._returns.count_nonzero(), 0)
 
-    @unittest.skipUnless(os.environ.get("AMP_MOTION_DIR") or Path(MOTIONS).is_dir(), "No local AMP data")
     def test_real_motions_update_resume_play_teacher(self):
         iterations = int(os.environ.get("AMP_CPU_SMOKE_ITERS", "1"))
         cfg = config(steps=24)
-        env = VectorFixture(32)
+        env = CommandFixture()
         runner = OnPolicyRunner(env, copy.deepcopy(cfg))
         alg = runner.alg
         d0 = next(alg.discriminator.parameters()).detach().clone()
@@ -260,6 +312,7 @@ class AmpTests(unittest.TestCase):
         for iteration in range(iterations):
             _, infos = rollout(runner)
             losses, stats = alg.update(iteration)
+            self.assertEqual(stats["Commands/steps"], (iteration + 1) * 24)
             self.assertTrue(all(torch.isfinite(v).all() for v in (*losses.values(), *stats.values())))
             self.assertEqual(stats["amp_updates"], 4)
             self.assertTrue(all(torch.isfinite(p.grad).all() for p in alg.discriminator.parameters()))
@@ -289,13 +342,15 @@ class AmpTests(unittest.TestCase):
                 torch.testing.assert_close(play.get_inference_policy()(obs), predicted)
                 torch.testing.assert_close(teacher.normalizer(obs), runner.normalizers["policy"](obs))
                 torch.testing.assert_close(teacher.act(obs), predicted)
-            resumed = OnPolicyRunner(env, copy.deepcopy(cfg))
+            resumed = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
             resumed.load(path)
+            self.assertEqual(resumed.env.term.completed_steps, iterations * 24)
             self.assertEqual(resumed.current_learning_iteration, iterations)
             torch.testing.assert_close(resumed.alg.state_dict(), alg.state_dict())
             self.assertEqual(resumed.alg.learning_rate, alg.learning_rate)
             rollout(resumed)
-            losses, _ = resumed.alg.update(iterations)
+            losses, stats = resumed.alg.update(iterations)
+            self.assertEqual(stats["Commands/steps"], (iterations + 1) * 24)
             self.assertTrue(torch.isfinite(losses["amp_total_loss"]))
             bad = resumed.alg.state_dict()
             bad.pop("discriminator_optimizer")

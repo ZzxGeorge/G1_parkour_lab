@@ -1,5 +1,7 @@
 """G1 AMP reference processing without simulation or downloaded motion data."""
 
+import csv
+import hashlib
 import sys
 import tempfile
 import unittest
@@ -34,6 +36,17 @@ class AmpMotionTests(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name)
+
+    def test_bundled_training_inputs(self):
+        root = ROOT / amp_motion.DEFAULT_MOTION_PATH
+        with (root / "manifest.tsv").open(encoding="utf-8", newline="") as stream:
+            rows = list(csv.DictReader(stream, delimiter="\t"))
+        paths = [root / row["path"] for row in rows]
+        self.assertEqual(len(paths), 117)
+        self.assertEqual(paths, list(amp_motion._motion_files(root)))
+        self.assertEqual(sum(int(row["frames"]) for row in rows), 78459)
+        for path, row in zip(paths, rows, strict=True):
+            self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), row["sha256"], path.name)
 
     def test_php_reordered_left_right_and_robot_frame_match(self):
         # Positive roll, world +Y motion. Gravitational projection and

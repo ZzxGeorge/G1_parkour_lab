@@ -24,11 +24,11 @@
 | v2、v3 建议继承原 OmniLoco 并沿用 PPO 任务奖励 | 延续用户此前要求，AMP 采用独立环境及 14 项行走奖励。风格系数为零时仍保留这 14 项，原 PPO 使用自己的任务 ID。 |
 | 路线图和两版任务书规定高程 527 维、Actor 623→29，要求可替换原 Stage 2 教师 | 按用户最新澄清保留 `torso_link` 挂点，仅移除躯干后方射线。AMP 高程 272 维、Actor 368→29。原 Stage 2 配置和原 PPO 均保持 623 维。新教师不能直接替换旧权重。 |
 
-本次只整理文档和修改前向观测。v3 另列的前向上限 1.5 m/s、五类互斥指令和重采样课程尚未实施。现有指令仍按 v2 执行，详见第 2 节。
+本次在 `b01c8ea` 基础上按 Preflight 第 1 节和用户补充要求完成指令课程、日志、测试，并将 117 条行走动作随 Git 分发。保留躯干前向 272 点、14 项任务奖励、0.002 风格系数和原网络。训练机联调、正式训练和选模均未执行。
 
 ### 文件范围
 
-开发基线为 `main` 的 `da29622c778c637ebedaf528617f7fb9d8a68b0b`。本次在此前未提交的 Stage 1A 实现上继续工作，调整了 AMP 特征、环境、Runner 名称、配置检查、评测、算法接口测试与文档。原有独立奖励和训练算法保持不变。没有改动历史日志、权重、导出包及其配置。测试权重只写入临时目录。
+最初开发基线为 `main` 的 `da29622c778c637ebedaf528617f7fb9d8a68b0b`。下表列出累计内容。测试权重只写入临时目录，保留所有历史实验。
 
 | 变动 | 文件及用途 |
 | --- | --- |
@@ -42,8 +42,11 @@
 | 新增 | [AMP 行走奖励函数](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_rewards.py) 与 [独立奖励和注册测试](../../../scripts/tests/test_amp_rewards.py) |
 | 新增 | [动作测试](../../../scripts/tests/test_amp_motion.py)、[算法与接口测试](../../../scripts/tests/test_omni_loco_amp.py)、[评测测试](../../../scripts/tests/test_amp_eval.py) |
 | 新增 | [使用指南](stage1a_amp.md) 和本报告 `docs/composable_parkour/G1_Stage1A/stage1a_amp_report.md` |
+| 新增 | [指令课程](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_commands.py) 和 [课程测试](../../../scripts/tests/test_amp_commands.py) |
+| 修改 | [行走监控](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/loco_metrics.py) 采用 AMP 命令项提供的分箱范围，原 PPO 保持原分箱 |
+| 新增 | [动作包和数据来源](../../../data/amp_locomotion/README.md)、[校验清单](../../../data/amp_locomotion/manifest.tsv)及 117 个 NPZ |
 
-上表为 Stage 1A 累计开发内容，共修改 3 个已跟踪文件，新增 14 个 Python 文件和 2 个 Markdown 文件。交接文档、总路线和两版任务书保留在本地。Git 同步范围不包含原始动作库、训练日志或模型。
+交接文档、研究路线与任务书保留在本地。按用户要求，训练用动作数据现已纳入 Git。原始下载缓存、训练日志和模型不随 Git 上传。
 
 ## 2. 路线隔离与接口
 
@@ -59,7 +62,25 @@
 
 AMP 自己定义场景、动作、指令、Actor/Critic 和判别器观测、奖励、重置、推扰、终止与监控。训练配置直接派生自 Isaac Lab 的 `ManagerBasedRLEnvCfg`，Play 只复用新的 AMP 环境，运行类直接派生自项目的 `InstinctRlEnv`。两者都不依赖 `flat_env_cfg.py`、`omni_loco_env_cfg.py` 或旧 OmniLoco Runner。新 Runner 复用公共网络和 PPO 超参数。共享底层 G1 Rev10 资产、执行器、归一化、PPO、`OnPolicyRunner` 和训练脚本。旧环境与 Stage 2–5 训练配置没有改动。AMP Play 关闭观测噪声及随机推扰，定量对照时也对旧 Play 应用这两个设置。
 
-仿真周期 0.005 s，decimation 4，控制周期 0.02 s，回合 20 s。每 10 s 重采样一次，15% 站立。纵向速度 [−0.5, 1.0] m/s，横向 [−0.5, 0.5] m/s，偏航 [−1.5, 1.5] rad/s。禁用 heading 指令。动作按独立的 `G1_JOINT_ORDER` 排列，与 `OMNI_LOCO_JOINT_ORDER` 逐项对齐，关节目标为默认姿态加 1.0 倍动作，不在关节动作项另做裁剪。保留关节顺序、正负动作探针、指令、控制周期和执行器检查。运行时另校验 AMP 的挂点、航向对齐、射线数及每条射线的局部坐标。
+仿真周期 0.005 s，decimation 4，控制周期 0.02 s，回合 20 s。15% 站立。纵向速度 [−0.5, 1.5] m/s，横向 [−0.5, 0.5] m/s，偏航 [−1.5, 1.5] rad/s。禁用 heading 指令。动作按独立的 `G1_JOINT_ORDER` 排列，与 `OMNI_LOCO_JOINT_ORDER` 逐项对齐，关节目标为默认姿态加 1.0 倍动作，不在关节动作项另做裁剪。保留关节顺序、正负动作探针、指令、控制周期和执行器检查。运行时另校验 AMP 的挂点、航向对齐、射线数及每条射线的局部坐标。
+
+### CmdV3 指令课程
+
+每次重置或到期只抽一个类别。机体系指令在采样时直接写入，覆盖父类独立的站立采样。原 PPO 继续使用前向上限 1.0 m/s、固定 10 s 和 15% 站立。
+
+| 类别 | 概率 | 组内生成规则 | CPU 种子 42 抽取 100,000 次 |
+| --- | ---: | --- | ---: |
+| 站立 | 15% | 三轴全零 | 15,039 |
+| 纯前进 | 30% | 一半等概率选 0.5、0.8、1.0 m/s，一半在 0.11～1.5 m/s 均匀采样。横移和偏航为零 | 29,963 |
+| 原地转向 | 15% | 线速度全零，左右等概率，偏航幅度 0.35～1.5 rad/s | 14,834 |
+| 低速微调 | 15% | vx ∈ [−0.3, 0.5]、vy ∈ [−0.3, 0.3]、偏航 ∈ [−0.5, 0.5] | 15,233 |
+| 全向混合 | 25% | 按全范围独立均匀取各分量 | 24,931 |
+
+上述组内连续分布和常用点占比为实现选择。低速和混合中，若平移速率 <0.1 且偏航幅度 <0.35，则沿 vx 原方向额外偏移 0.11 m/s，零值取正向，避免落入 AMP 静止分层。没有对非零转向做线速度清零。实测真正发送的五类计数与表中一致，前向超过 1.0 m/s 的有 11,575 条。三个常用纯前进点依次为 4,996、5,138、4,924 条。这些是采样器统计，不能代表跟踪效果。
+
+令 p = min(累计控制步数 / 492000, 1)，每次抽取的新时限均匀分布于 [5−3p, 10−5p] 秒，已发出的指令保留至重置或到期。分母为 20,500 × 24，可通过 `env.commands.base_velocity.curriculum_steps` 配置，不乘并行环境数，不随短跑长度变化。实际存盘字段 `command_curriculum` 含控制步数、计划步数和初末时限。加载后按恢复进度重抽新场景的首批时限，配置不匹配时报错。旧版 368 维试跑没有课程状态，加载时明确警告并用存档迭代号乘每轮步数估算切换点。此类分段实验应单列。
+
+`Train/Commands/` 下 `reset/*`、`timed/*` 分别记录两种来源的五类计数，在动作首次使用时记一次，防止初始化多次 reset 重复统计。`sent/*` 按每个控制步的未归一化真实指令统计三轴均值、极值、常用点、高速及各组占比。微调与混合取值有交集，保留抽样标签区分。这套统计和存档在风格系数为零时也生效。原架构的命令覆盖和跟踪监控在 AMP 下使用完整速度范围。
 
 ### 前向高程图
 
@@ -76,7 +97,7 @@ AMP 自己定义场景、动作、指令、Actor/Critic 和判别器观测、奖
 | Critic | 基座线速度、角速度、投影重力、指令各 3，相对关节位置、关节速度、动作各 29，共 99 | 256 → 128 → 128，ELU | 1 个价值 |
 | Discriminator | 连续两帧，每帧骨盆原点局部线速度 3、局部角速度 3、局部单位重力 3、绝对关节角 29、关节速度 29，共 134 | 256 → 128，ELU | 1 个未经 sigmoid 的 logit |
 
-Actor 和 Critic 使用各自的 `EmpiricalNormalization`。只有 Actor 读取带噪策略观测。AMP 的独立组为 `state(67) + command(3)`。后 3 维只确定数据覆盖权重。判别器没有命令、高程、上一步动作、世界位置和环境编号。与原 Critic 的相对关节角、根质心速度区分开，直接读取 `root_link_lin_vel_b` 和 `root_link_ang_vel_b`，与专家骨盆原点对齐。部署和 Stage 2 监督不需要判别器、参考动作或额外网络。
+Actor 和 Critic 使用各自的 `EmpiricalNormalization`。只有 Actor 读取带噪策略观测。AMP 的独立组为 `state(67) + command(3)`。后 3 维用于数据覆盖权重和指令日志。判别器没有命令、高程、上一步动作、世界位置和环境编号。与原 Critic 的相对关节角、根质心速度区分开，直接读取 `root_link_lin_vel_b` 和 `root_link_ang_vel_b`，与专家骨盆原点对齐。部署和 Stage 2 监督不需要判别器、参考动作或额外网络。
 
 - PPO 保留 24 步、每轮 5 个 epoch、每个 epoch 4 个 minibatch。AdamW 初始学习率 0.001，adaptive，目标 KL 0.01，裁剪 0.2，裁剪价值损失，价值系数 1，熵系数 0.008，γ=0.99，GAE λ=0.95，最大梯度范数 1。
 - 判别器使用 AdamW，学习率 0.0001，weight decay 0.0001。每轮最多 4 次更新，每次至多各 4096 个策略对和参考对，按有效索引有放回采样。单进程单卡，限制梯度惩罚的峰值批量。4096×24 个状态对的双缓冲约 100.5 MiB，合并专家对约 40.0 MiB，均按 float32 估算，不包含仿真、PPO 和中间激活。
@@ -84,8 +105,10 @@ Actor 和 Critic 使用各自的 `EmpiricalNormalization`。只有 Actor 读取�
 
 ## 4. 专家数据和覆盖
 
+默认使用 `data/amp_locomotion/`。PHP 仅保留训练所读取的原精度 `joint_pos`、`joint_names` 和 `fps`，WalkandRun 原样保留。新包与原始合并数据生成的 78,342 × 134 状态对逐元素相同，最大绝对差为 0。
+
 - PHP 官方 [motions-locomotion v1](https://github.com/amazon-far/php_parkour/releases/tag/training-motion-examples-v1) 来自现有 `php_parkour/` 缓存，清单版本 `c7c9ce3fc75a8754a7e403c58de3b6933254d01b`。[上游清单](https://github.com/amazon-far/php_parkour/blob/c7c9ce3fc75a8754a7e403c58de3b6933254d01b/release-assets.json)逐文件验证通过。压缩包 SHA-256 实测为 `2397220209b5ce32cd886340f5b12f62821f17e40bff0d2958b1a70295a08dcf`。36 列 qpos 的前七列为 xyz 与 wxyz，后 29 列按 `joint_names` 重排。
-- 本地 `../../amp/AMP_mjlab/src/assets/motions/g1/amp/WalkandRun` 与同级 `AmpMimic` 中的 17 个文件逐个哈希相同，只用前者。数据没有关节名。依据导出脚本、G1 MJCF 及本仓 Rev10 URDF，逐帧验证 29 个父子刚体的相对位置和旋转，再以 URDF 关节名重排。本地独立 FK 复核最大位置分量误差约 1.81×10⁻⁶ m，最大旋转角差约 1.77×10⁻⁶ rad。此库未随仓库分发，对外发布前需确认数据许可。
+- 本地 `../../amp/AMP_mjlab/src/assets/motions/g1/amp/WalkandRun` 与同级 `AmpMimic` 中的 17 个文件逐个哈希相同，只用前者。数据没有关节名。依据导出脚本、G1 MJCF 及本仓 Rev10 URDF，逐帧验证 29 个父子刚体的相对位置和旋转，再以 URDF 关节名重排。本地独立 FK 复核最大位置分量误差约 1.81×10⁻⁶ m，最大旋转角差约 1.77×10⁻⁶ rad。17 个源文件按用户要求原样纳入动作包，上游未见单独的数据许可说明。
 - 也支持显式指定带 `base_pos_w`、`base_quat_w`、`framerate` 和关节名的行走重定向文件。拒绝缺失、重名、非有限输入、异常跳变、障碍元数据与可识别的越障、起身文件。路径必须明确限定在行走数据内，名称过滤不能替代来源审核。
 - 位置用米，角度用弧度。按片段统一四元数符号，非 50 Hz 数据按 20 ms 网格线性插值位置和关节角，姿态用最短弧 SLERP。线速度和关节速度用中心差分，端点单侧差分，角速度由相邻四元数相对旋转向量求得。全部转换至同一骨盆坐标约定。每个片段独立生成相邻帧对，无反放、跨片段拼接或控制步磁盘读取。
 
@@ -174,22 +197,23 @@ r_total = r_task + 0.002 × m × r_style
 
 m 为配对有效性乘指令覆盖权重。环境只积分一次，PPO 只加一次辅助奖励，超时价值补偿仍由 PPO 处理。理想正向任务项每步合计上限 0.05，终止项单步为 −4。D 的 logit 为 0 且 m=1 时风格项贡献约 0.00139。保留现有 BCE/log 风格奖励，未改变判别器优化方式。设置风格系数为 0.0 可消融这一项，保留表中全部新任务奖励。
 
-保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_LocoV2_Front`，默认运行名为 `amp_obs368_scale1`。请用从头训练的运行做对照。
+保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_LocoV2_Front_CmdV3`，默认运行名为 `amp_obs368_scale1`。请用从头训练的运行做对照。
 
 ## 7. 测试、回归与验证边界
 
 | 实际执行 | 结果 |
 | --- | --- |
-| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 旧 84 项测试在改动前通过。改动后，默认 PHP 和合并动作库分别通过全部 114 项，含原 84 项及 30 项新增测试。 |
+| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 旧 84 项测试在改动前通过。CmdV3 使用仓库内动作库通过全部 120 项，含原 84 项及 36 项新增测试。 |
 | 无效 AMP 路径隔离 | 临时指定不存在的数据目录，再跑注册检查与旧 84 项，全部通过。验证旧测试进程未导入 `instinct_rl.amp_motion`。 |
-| `scripts/check_repo.py` | 解析 278 份 Python 文件，34 个 Gym 注册，原五阶段 12 个和新增 AMP 2 个训练及 Play ID 齐全。两份 Rev10 URDF 各 35 个网格，5 份动作选择及 11 份仓库内 NPZ 完整。 |
+| `scripts/check_repo.py` | 解析 280 份 Python 文件，34 个 Gym 注册，原五阶段 12 个和新增 AMP 2 个训练及 Play ID 齐全。两份 Rev10 URDF 各 35 个网格，5 份动作选择及 11 份 Baseline NPZ 完整。117 条 AMP 文件由独立清单测试验证。 |
 | Clip 02 回归 | 363 帧、60 Hz，启动 0.726 s，入口 −0.987830 m，出口 +1.226418 m，与基线相符。 |
 | 配置与接口 | 本地 Isaac Lab 2.3.2 的 configclass、字典和配置解析代码配合替代的缺失环境依赖做隔离验证。验证 PPO、AMP、Play 的有效算法配置、YAML 往返和嵌套配置隔离。云端真实 Gym 和场景仍待验证。 |
 | 躯干前向扫描 | 使用本机 Isaac Lab 2.3.2 的真实配置类和网格函数，Gym 与场景依赖用替代接口。原 PPO 先载入和 AMP 先载入均通过。AMP 训练、Play 的 272 个局部坐标与原网格每行后 16 点最大绝对差约 2.24 × 10⁻⁸ m。验证了错误偏移、反序及错误点数会触发异常。 |
 | 独立环境与奖励 | 先载入 AMP 训练与 Play，未导入旧环境或旧 OmniLoco Runner。使用 Isaac Lab 2.3.2 配置类与替代场景实例化后，对比原任务命令、动作、观测与终止。以 455 帧真实行走数据、模拟接触力、零力矩及合成动作和终止标志运行 14 项奖励，均返回形状 [455] 的有限值。7 项新增单测覆盖方向、姿态门控、功率、滑移、足距、载荷和注册。 |
 | 参考和机器人特征 | 逐名重排与左右顺序、片段隔离、25/100→50 Hz、四元数反号、相同状态的局部速度和重力、非法输入、分层与混合指令降权均通过。合并库 78,342×134 项特征均有限。 |
 | 算法边界 | 验证首帧与后继帧、动作前指令、done/超时、全无效批次、风格只加一次、跨轮回报、零系数、空覆盖拒绝、不同数据统计及缺失状态拒绝。PPO 反传没有给 D 产生梯度。 |
-| 真实参考 + 合成向量环境 | 32 个并行输入，每轮 24 步，共 20 轮，使用实际 PPO 与 D 反传。D 和 Actor 参数均变化，梯度、损失、统计有限。固定测试种子下末轮 BCE 0.471920，梯度惩罚 0.006172，PPO 总损失 0.022508。仅供检查数值链路。 |
+| 指令课程 | 本地 Isaac Lab 2.3.2 真实命令基类配合替代场景，验证初、中、末和超出计划时限，分别为 [5,10]、[3.5,7.5]、[2,5]、[2,5] 秒。显式跨越定时边界，检查同一步局部重置、定时换令、首次采样、统计清零及恢复时限。原生 Runner 存档与读档测试覆盖周期标签与实际步数不一致、480 步接续到 528 步、旧版警告和零风格。 |
+| 真实参考 + 合成向量环境 | 32 个并行输入，每轮 24 步，共 20 轮，使用实际 PPO 与 D 反传。D 和 Actor 参数均变化，梯度、损失、统计有限。固定测试种子下末轮 BCE 0.474628，梯度惩罚 0.006287，PPO 总损失 0.025169。仅供检查数值链路。 |
 | 存档与加载 | 368 维 AMP 权重恢复后继续更新。AMP Play 与 `TeacherAdapter` 的归一化和 29 维动作均值一致。评测脚本分别验证 368 维和 623 维教师，并确认两个版本的权重交叉加载均被拒绝。原 Stage 2 未运行。 |
 | 评测逻辑 | 14 组 × 2 副本 × 400 步合成轨迹通过，检查种子、摔倒与超时、滑移、动作变化、停车再走、转向角环绕、恢复及三类支撑筛选。 |
 
@@ -197,19 +221,19 @@ m 为配对有效性乘指令覆盖权重。环境只积分一次，PPO 只加�
 
 ```powershell
 $py = (Get-Command python).Source
-& $py -B -c "import os, unittest; os.environ['AMP_MOTION_DIR']='php_parkour/php-motions-locomotion-v1;../../amp/AMP_mjlab/src/assets/motions/g1/amp/WalkandRun'; os.environ['AMP_CPU_SMOKE_ITERS']='20'; unittest.main(module=None, argv=['unittest','discover','-s','scripts/tests'])"
+& $py -B -c "import os, unittest; os.environ['AMP_MOTION_DIR']='data/amp_locomotion'; os.environ['AMP_CPU_SMOKE_ITERS']='20'; unittest.main(module=None, argv=['unittest','discover','-s','scripts/tests'])"
 ```
 
 本地识别到 AMD Radeon Graphics，无 `nvidia-smi`，WSL 未装 Linux 发行版。`python -B -m scripts.check_install` 在 `Missing required package: isaacsim` 停止。已有 Python 进程未匹配训练脚本或 Isaac。本次没有连接云端，没有安装模拟器、驱动或改动用户环境。尚未执行真实 Isaac Lab 训练、真机/仿真步态评价、GPU 显存与吞吐测量、旧 PPO 仿真短回归。现有本地权重与导出包不能替代已核验的 OmniLoco 对照。
 
 ## 8. 训练、续训、回放与评测
 
-[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。以下命令仅供完成云端验收后手动启动。若只有已校验的 PHP 数据，去掉分号及其后的 WalkandRun 路径。指定实际空闲卡，保持训练和恢复的数据一致。
+[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。以下命令仅供完成云端验收后手动启动。默认已包含两组训练数据。指定实际空闲卡，保持训练和恢复的数据一致。
 
 ```bash
 # 在仓库根目录执行
 conda activate isaaclab
-MOTIONS="$PWD/php_parkour/php-motions-locomotion-v1;$PWD/.local_archive/WalkandRun"
+MOTIONS="$PWD/data/amp_locomotion"
 TRAIN=Instinct-Unified-OmniLoco-AMP-G1-v0
 PLAY=Instinct-Unified-OmniLoco-AMP-G1-Play-v0
 GPU=0

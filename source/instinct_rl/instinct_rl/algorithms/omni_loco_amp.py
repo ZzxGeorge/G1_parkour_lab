@@ -1,6 +1,7 @@
 """Single-GPU AMP for OmniLoco, using Wasabi's discriminator and PPO's reward path."""
 
 import math
+import warnings
 
 import torch
 import torch.nn.functional as F
@@ -27,10 +28,18 @@ class OmniLocoAmpPPO(WasabiPPO):
         self.motion_dir = motion_dir
         self.discriminator_batch_size = discriminator_batch_size
         self.discriminator_updates = discriminator_updates
+        self._commands = None
+
+    def configure_action_contract(self, env):
+        # Existing runner hook, called before the first training reset. Offline
+        # vector fixtures without an Isaac scene can also supply fixed commands.
+        if hasattr(env, "unwrapped"):
+            self._commands = env.unwrapped.command_manager.get_term("base_velocity")
 
     def init_storage(self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards=1):
         if torch.distributed.is_initialized():
             raise RuntimeError("OmniLoco AMP currently requires single-process training.")
+        self._rollout_steps = num_transitions_per_env
         if not self.discriminator_reward_coef:
             # Exact PPO ablation: no motion I/O, no D initialization or sampling RNG.
             return PPO.init_storage(self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards)
@@ -70,6 +79,8 @@ class OmniLocoAmpPPO(WasabiPPO):
         return z.clamp(-5.0, 5.0).flatten(1)
 
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
+        if self._commands is not None:
+            self._commands.record_sent(obs_pack["amp"][:, FRAME_DIM:])
         if self.discriminator_reward_coef:
             # Runner supplies this group unchanged on the first and every later
             # step. Snapshot before env.step mutates simulation/command buffers.
@@ -128,6 +139,8 @@ class OmniLocoAmpPPO(WasabiPPO):
         # Wasabi's generic feed-forward generator ignores dones. Select only
         # covered, same-episode pairs, with a fixed memory budget for the GP.
         losses, stats = PPO.update(self, current_learning_iteration)
+        if self._commands is not None:
+            stats.update(self._commands.rollout_stats())
         if not self.discriminator_reward_coef:
             return losses, stats
         if self._completed[3].item():
@@ -157,7 +170,10 @@ class OmniLocoAmpPPO(WasabiPPO):
         return losses, stats
 
     def state_dict(self):
-        return super().state_dict() if self.discriminator_reward_coef else PPO.state_dict(self)
+        state = super().state_dict() if self.discriminator_reward_coef else PPO.state_dict(self)
+        if self._commands is not None:
+            state["command_curriculum"] = self._commands.curriculum_state_dict()
+        return state
 
     def load_state_dict(self, state_dict):
         if self.discriminator_reward_coef:
@@ -174,4 +190,14 @@ class OmniLocoAmpPPO(WasabiPPO):
             super().load_state_dict(state_dict)
         else:
             PPO.load_state_dict(self, state_dict)
+        if self._commands is not None:
+            schedule = state_dict.get("command_curriculum")
+            if schedule is None:
+                # Legacy v2 checkpoints did not record control steps. Only for
+                # that explicit change of protocol, estimate from the run label.
+                iteration = state_dict["iter"]
+                warnings.warn(f"Switching legacy AMP run to v3 commands at iteration {iteration}. "
+                              "Estimating progress from iteration and rollout length.")
+                schedule = dict(self._commands.curriculum_state_dict(), steps=iteration * self._rollout_steps)
+            self._commands.load_curriculum_state_dict(schedule)
         self.learning_rate = self.optimizer.param_groups[0]["lr"]

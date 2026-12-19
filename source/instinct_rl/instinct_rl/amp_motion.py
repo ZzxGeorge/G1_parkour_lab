@@ -14,18 +14,16 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .amp_features import G1_JOINT_ORDER, amp_frame
+from .amp_features import DEFAULT_MOTION_PATH, G1_JOINT_ORDER, amp_frame
 
 
-DEFAULT_MOTION_PATH = "php_parkour/php-motions-locomotion-v1"
 FPS = 50
 STRATA = (
     "stand", "slow_forward", "forward", "backward", "side_left", "side_right",
     "pivot_left", "pivot_right", "turn_left", "turn_right", "run",
 )
 (STAND, SLOW, FORWARD, BACK, LEFT, RIGHT, PIVOT_L, PIVOT_R, TURN_L, TURN_R, RUN) = range(len(STRATA))
-# Target shares before down-weighting sparse strata. Running is a speed proxy
-# and sits outside the command envelope, so cap its influence on the prior.
+# Running is a planar speed proxy. Only the fastest commands can reach it.
 TARGET_SHARES = np.array([.15, .10, .15, .10, .08, .08, .04, .04, .10, .10, .06])
 
 
@@ -270,6 +268,14 @@ def _motion_files(path):
         folder = Path(entry.strip()).expanduser().resolve()
         if folder.is_file():
             files = [folder]
+        elif folder == (Path(__file__).resolve().parents[3] / DEFAULT_MOTION_PATH).resolve():
+            # Only the two audited subdirectories. Never recursively include
+            # sibling motions (e.g. recovery) or silently train on half a bundle.
+            php = sorted((folder / "php").glob("*_motion.npz"))
+            walk = sorted((folder / "WalkandRun").glob("*.npz"))
+            if (len(php), len(walk)) != (100, 17):
+                raise ValueError(f"Incomplete AMP bundle at {folder}: expected 100 PHP and 17 WalkandRun clips.")
+            files = php + walk
         elif folder.is_dir():
             files = sorted(p for p in folder.glob("*.npz")
                            if folder.name.casefold() == "walkandrun"

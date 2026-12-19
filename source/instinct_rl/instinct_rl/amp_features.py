@@ -3,6 +3,9 @@
 import torch
 
 
+DEFAULT_MOTION_PATH = "data/amp_locomotion"
+
+
 # Mirror the resolved Isaac joint order without importing the simulator during
 # offline preprocessing. The AMP environment checks this against OmniLoco.
 G1_JOINT_ORDER = tuple(
