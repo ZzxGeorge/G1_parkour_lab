@@ -9,11 +9,11 @@
 
 AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 14 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
 
-**新版本须从头训练。** 训练目录名含 `G1OmniLocoAMP_LocoV2_Front_CmdV3`。保留原有全图权重及日志，623 维 Actor 和归一化器与本版 368 维输入不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
+**仅用 WalkandRun 的实验从头训练。** 保留此前约 8,000 轮混合库权重供回放和评测。即使同为 368 维 Actor，旧判别器的归一化统计也与新数据不匹配，不能直接续训。原全图 623 维 Actor 仍与本版不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
 
 ## 1. 训练机与数据
 
-下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。本版 Git 已包含 117 条训练动作，权重仍由每台训练机独立保管。
+下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。Git 归档了 117 条动作，当前只训练其中 17 条，权重仍由每台训练机独立保管。
 
 ```bash
 conda activate isaaclab
@@ -30,15 +30,15 @@ python scripts/instinct_rl/check_amp_configs.py --headless
 
 ### 随仓库拉取的动作
 
-训练和审计默认读取 [data/amp_locomotion](../../../data/amp_locomotion/README.md)。应有 100 条 PHP 和 17 条 WalkandRun 共 78,459 帧、78,342 对。无需额外下载，也不要再拼入本地镜像。若终端曾设置过旧路径，可用下列命令显式选定本版数据。
+训练和默认审计只读取 [WalkandRun](../../../data/amp_locomotion/README.md)。检查启动输出 `formats` 只有 `{'walkandrun': 17}`，共 7,417 帧、7,400 对、148 秒。无需额外下载。
 
 ```bash
-MOTIONS="$PWD/data/amp_locomotion"
-python scripts/tools/audit_amp_motions.py --path "$MOTIONS"
+MOTIONS="$PWD/data/amp_locomotion/WalkandRun"
+AMP_MOTION_DIR="$MOTIONS" python scripts/tools/audit_amp_motions.py
 AMP_MOTION_DIR="$MOTIONS" python -B -m unittest discover -s scripts/tests
 ```
 
-仅使用 PHP 做对照时可改为 `MOTIONS="$PWD/data/amp_locomotion/php"`，此时应为 100 条、70,942 对。也可通过 `AMP_MOTION_DIR` 指定自备路径，多个目录以分号分隔并加引号。恢复时沿用原运行的数据。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
+未设置 `AMP_MOTION_DIR` 时使用仓库内的 WalkandRun。旧命令指定 `data/amp_locomotion` 时会自动进入其 `WalkandRun` 子目录。训练拒绝 PHP、分号拼接的多路径及目录中格式不符的文件。审计工具显式传 `--path data/amp_locomotion` 可复核历史混合库。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
 
 ### CmdV3 指令课程
 
@@ -86,7 +86,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-从头训练不传 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_amp_obs368_scale1/`。零风格消融时另开一次新训练，在命令末尾追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器，保留 AMP 环境自己的 14 项任务奖励。这一消融用于比较同一奖励下有无风格约束的影响。原纯 PPO 仍使用原 ID 和原实验目录。
+首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_amp_obs368_scale1_walkandrun/`。零风格消融时另开一次新训练，在命令末尾追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器，保留 AMP 环境自己的 14 项任务奖励。这一消融用于比较同一奖励下有无风格约束的影响。原纯 PPO 仍使用原 ID 和原实验目录。
 
 同阶段恢复时指定实际运行和模型，保持同一动作库。旧 368 维固定时限试跑若切到 CmdV3 会警告并按迭代号估算起点，需单列为分段实验。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
 

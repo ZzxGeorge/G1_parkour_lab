@@ -6,7 +6,7 @@ import warnings
 import torch
 import torch.nn.functional as F
 
-from instinct_rl.amp_features import FRAME_DIM, G1_JOINT_ORDER
+from instinct_rl.amp_features import FRAME_DIM, G1_JOINT_ORDER, training_motion_path
 from instinct_rl.storage.amp_storage import AmpStorage
 
 from .ppo import PPO
@@ -51,7 +51,9 @@ class OmniLocoAmpPPO(WasabiPPO):
 
         from instinct_rl.amp_motion import load_amp_motions
 
-        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device)
+        # Hydra / a saved agent YAML can override the path after config creation.
+        self.motion_dir = training_motion_path(self.motion_dir)
+        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device, walkandrun_only=True)
         print(f"[AMP] Motion library: {self.motion_dir} {self.motions.audit}")
         weights = self.motions.audit["command_weights"]
         if not any(value > 0 for name, value in weights.items() if name != "run"):
@@ -186,7 +188,7 @@ class OmniLocoAmpPPO(WasabiPPO):
             for key in ("frame_mean", "frame_scale"):
                 saved = state_dict["discriminator"][key].to(self.device)
                 if not torch.allclose(saved, getattr(self.discriminator, key), atol=1e-5):
-                    raise ValueError("AMP motion statistics changed. Resume with the original AMP_MOTION_DIR.")
+                    raise ValueError("AMP motion statistics changed. Start a fresh WalkandRun run without --resume.")
             super().load_state_dict(state_dict)
         else:
             PPO.load_state_dict(self, state_dict)

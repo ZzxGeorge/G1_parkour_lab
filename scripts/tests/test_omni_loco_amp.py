@@ -146,6 +146,28 @@ class AmpTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "no sustained coverage"):
                 OnPolicyRunner(VectorFixture(), config())
 
+    def test_legacy_root_selects_only_walkandrun_and_blocks_php_overrides(self):
+        root = ROOT / "data/amp_locomotion"
+        cfg = config()
+        cfg["algorithm"]["motion_dir"] = str(root)
+        alg = OnPolicyRunner(VectorFixture(), copy.deepcopy(cfg)).alg
+        self.assertEqual(Path(alg.motion_dir), root / "WalkandRun")
+        self.assertEqual(alg.motions.audit["formats"], {"walkandrun": 17})
+        from instinct_rl.amp_motion import load_amp_motions
+
+        reference = load_amp_motions(root / "WalkandRun")
+        torch.testing.assert_close(alg.motions.pairs, reference.pairs, rtol=0, atol=0)
+        for override in (str(root / "php"), f"{root}/php;{root}/WalkandRun"):
+            cfg["algorithm"]["motion_dir"] = override
+            with self.subTest(path=override), self.assertRaisesRegex(ValueError, "single WalkandRun"):
+                OnPolicyRunner(VectorFixture(), copy.deepcopy(cfg))
+
+        # Simulate the normalization statistics saved by the old mixed-data run.
+        state = alg.state_dict()
+        state["discriminator"]["frame_mean"] = load_amp_motions(root).pairs.reshape(-1, 67).mean(0)
+        with self.assertRaisesRegex(ValueError, "motion statistics changed"):
+            alg.load_state_dict(state)
+
     def test_incomplete_resume_or_different_data_is_rejected(self):
         alg = self.runner().alg
         state = alg.state_dict()

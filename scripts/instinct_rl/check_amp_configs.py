@@ -114,6 +114,8 @@ def check_configs():
         check.assertEqual(agent.experiment_name, "g1_unified_omni_loco_amp" if task == AMP else "g1_unified_omni_loco")
         check.assertEqual(agent.algorithm.class_name, "OmniLocoAmpPPO" if training_amp else "PPO")
         check.assertEqual(hasattr(agent.algorithm, "motion_dir"), training_amp)
+        if training_amp:
+            check.assertEqual(agent.algorithm.motion_dir, "data/amp_locomotion/WalkandRun")
         check.assertEqual(getattr(env.observations, "amp", None) is not None, training_amp)
         return env, agent
 

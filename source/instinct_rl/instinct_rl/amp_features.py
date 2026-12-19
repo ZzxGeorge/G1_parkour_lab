@@ -1,9 +1,20 @@
 """Simulator-independent G1 AMP feature contract, also used by the offline audit."""
 
+from pathlib import Path
+
 import torch
 
 
-DEFAULT_MOTION_PATH = "data/amp_locomotion"
+MOTION_BUNDLE_PATH = "data/amp_locomotion"
+DEFAULT_MOTION_PATH = f"{MOTION_BUNDLE_PATH}/WalkandRun"
+
+
+def training_motion_path(path):
+    """Older launch commands set AMP_MOTION_DIR to the parent of both sources."""
+    folder = Path(str(path).strip()).expanduser()
+    if folder.name.casefold() == Path(MOTION_BUNDLE_PATH).name:
+        folder = folder / "WalkandRun"
+    return folder.as_posix()
 
 
 # Mirror the resolved Isaac joint order without importing the simulator during

@@ -10,20 +10,20 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "source/instinct_rl"))
 
-from instinct_rl.amp_features import G1_JOINT_ORDER
-from instinct_rl.amp_motion import DEFAULT_MOTION_PATH, FPS, load_amp_motions
+from instinct_rl.amp_features import DEFAULT_MOTION_PATH, G1_JOINT_ORDER, training_motion_path
+from instinct_rl.amp_motion import FPS, load_amp_motions
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--path", default=os.environ.get("AMP_MOTION_DIR") or str(ROOT / DEFAULT_MOTION_PATH),
-        help="Locomotion clip or directory. Quote a semicolon-separated list to combine sources.",
+        "--path", help="Explicit offline comparison of a clip or directories separated by semicolons.",
     )
     parser.add_argument("--json", action="store_true", help="Print the machine-readable audit")
     args = parser.parse_args()
     try:
-        audit = load_amp_motions(args.path, G1_JOINT_ORDER).audit
+        path = args.path or training_motion_path(os.environ.get("AMP_MOTION_DIR") or ROOT / DEFAULT_MOTION_PATH)
+        audit = load_amp_motions(path, G1_JOINT_ORDER, walkandrun_only=args.path is None).audit
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     if args.json:

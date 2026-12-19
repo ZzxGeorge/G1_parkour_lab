@@ -37,8 +37,8 @@ class AmpMotionTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name)
 
-    def test_bundled_training_inputs(self):
-        root = ROOT / amp_motion.DEFAULT_MOTION_PATH
+    def test_archived_inputs(self):
+        root = ROOT / amp_motion.MOTION_BUNDLE_PATH
         with (root / "manifest.tsv").open(encoding="utf-8", newline="") as stream:
             rows = list(csv.DictReader(stream, delimiter="\t"))
         paths = [root / row["path"] for row in rows]
@@ -47,6 +47,25 @@ class AmpMotionTests(unittest.TestCase):
         self.assertEqual(sum(int(row["frames"]) for row in rows), 78459)
         for path, row in zip(paths, rows, strict=True):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), row["sha256"], path.name)
+
+    def test_active_experts_are_only_walkandrun(self):
+        root = ROOT / amp_motion.DEFAULT_MOTION_PATH
+        self.assertEqual(root, ROOT / "data/amp_locomotion/WalkandRun")
+        library = load_amp_motions(root, walkandrun_only=True)
+        self.assertEqual(library.audit["formats"], {"walkandrun": 17})
+        self.assertEqual(library.audit["frames"], 7417)
+        self.assertEqual(library.pairs.shape, (7400, 134))
+        self.assertTrue(torch.isfinite(library.pairs).all())
+        self.assertEqual(library.audit["command_weights"]["forward"], 1.)
+        self.assertEqual(library.audit["command_weights"]["pivot_left"], 0.)
+
+    def test_training_rejects_php_under_a_walkandrun_directory(self):
+        folder = self.path / "WalkandRun"
+        folder.mkdir()
+        php = ROOT / amp_motion.MOTION_BUNDLE_PATH / "php/cfg0003_motion.npz"
+        (folder / "walk.npz").write_bytes(php.read_bytes())
+        with self.assertRaisesRegex(ValueError, "found php"):
+            load_amp_motions(folder, walkandrun_only=True)
 
     def test_php_reordered_left_right_and_robot_frame_match(self):
         # Positive roll, world +Y motion. Gravitational projection and

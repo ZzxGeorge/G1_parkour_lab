@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .amp_features import DEFAULT_MOTION_PATH, G1_JOINT_ORDER, amp_frame
+from .amp_features import DEFAULT_MOTION_PATH, G1_JOINT_ORDER, MOTION_BUNDLE_PATH, amp_frame
 
 
 FPS = 50
@@ -261,6 +261,7 @@ class AmpMotionLibrary:
 
 
 def _motion_files(path):
+    bundle = (Path(__file__).resolve().parents[3] / MOTION_BUNDLE_PATH).resolve()
     seen = set()
     for entry in str(path).split(";"):
         if not entry.strip():
@@ -268,9 +269,8 @@ def _motion_files(path):
         folder = Path(entry.strip()).expanduser().resolve()
         if folder.is_file():
             files = [folder]
-        elif folder == (Path(__file__).resolve().parents[3] / DEFAULT_MOTION_PATH).resolve():
-            # Only the two audited subdirectories. Never recursively include
-            # sibling motions (e.g. recovery) or silently train on half a bundle.
+        elif folder == bundle:
+            # Explicit offline comparisons can still inspect the complete archive.
             php = sorted((folder / "php").glob("*_motion.npz"))
             walk = sorted((folder / "WalkandRun").glob("*.npz"))
             if (len(php), len(walk)) != (100, 17):
@@ -280,6 +280,8 @@ def _motion_files(path):
             files = sorted(p for p in folder.glob("*.npz")
                            if folder.name.casefold() == "walkandrun"
                            or p.name.endswith(("_motion.npz", "_retargeted.npz")))
+            if folder == bundle / "WalkandRun" and len(files) != 17:
+                raise ValueError(f"Incomplete AMP dataset at {folder}: expected 17 WalkandRun clips.")
         else:
             raise FileNotFoundError(f"AMP motion path not found: {folder}")
         if not files:
@@ -294,8 +296,10 @@ def _motion_files(path):
             yield file
 
 
-def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu"):
-    """Load one clip/directory or a semicolon-separated list, once at startup."""
+def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu", *, walkandrun_only=False):
+    """Training checks the NPZ format too. Offline audits may explicitly compare other sources."""
+    if walkandrun_only and (";" in str(path) or Path(path).name.casefold() != "walkandrun"):
+        raise ValueError(f"AMP training requires a single WalkandRun directory. Set AMP_MOTION_DIR={DEFAULT_MOTION_PATH}")
     if len(joint_names) != 29 or set(joint_names) != set(G1_JOINT_ORDER):
         raise ValueError("Expected a unique permutation of G1 joint names")
     pairs, speeds, labels, sustained = [], [], [], []
@@ -303,6 +307,8 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
     for file in _motion_files(path):
         try:
             kind, fps, pos, quat, joints = _read_clip(file, joint_names)
+            if walkandrun_only and kind != "walkandrun":
+                raise ValueError(f"Expected WalkandRun data for AMP training, found {kind}")
             pos, quat, joints = _resample(fps, pos, quat, joints)
         except (KeyError, ValueError, TypeError) as exc:
             raise ValueError(f"{file}: {exc}") from exc

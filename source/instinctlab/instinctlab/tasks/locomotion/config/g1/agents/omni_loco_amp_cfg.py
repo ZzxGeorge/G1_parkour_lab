@@ -4,7 +4,7 @@ import os
 
 from isaaclab.utils import configclass
 
-from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH
+from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH, training_motion_path
 from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
 from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
@@ -42,5 +42,5 @@ class G1OmniLocoAmpRunnerCfg(G1OmniLocoAmpPlayRunnerCfg):
     algorithm: OmniLocoAmpAlgorithmCfg = OmniLocoAmpAlgorithmCfg()
 
     def __post_init__(self):
-        self.algorithm.motion_dir = os.environ.get("AMP_MOTION_DIR") or self.algorithm.motion_dir
-        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1"
+        self.algorithm.motion_dir = training_motion_path(os.environ.get("AMP_MOTION_DIR") or self.algorithm.motion_dir)
+        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_walkandrun"
