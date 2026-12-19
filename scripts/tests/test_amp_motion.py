@@ -1,0 +1,152 @@
+"""G1 AMP reference processing without simulation or downloaded motion data."""
+
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import torch
+
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "source/instinct_rl"))
+from instinct_rl import amp_motion
+from instinct_rl.amp_features import G1_JOINT_ORDER, robot_frame
+from instinct_rl.amp_motion import load_amp_motions
+
+
+def clip(n=4, fps=50, vx=0., vy=0., yaw_rate=0.):
+    t = np.arange(n) / fps
+    yaw = yaw_rate * t
+    return dict(
+        framerate=fps,
+        joint_names=np.array(G1_JOINT_ORDER),
+        base_pos_w=np.column_stack((vx * t, vy * t, np.full(n, .8))),
+        base_quat_w=np.column_stack((np.cos(yaw / 2), t * 0, t * 0, np.sin(yaw / 2))),
+        joint_pos=np.zeros((n, 29)),
+    )
+
+
+class AmpMotionTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name)
+
+    def test_php_reordered_left_right_and_robot_frame_match(self):
+        # Positive roll, world +Y motion. Gravitational projection and
+        # horizontal velocity have opposite signs along local Y.
+        t = np.arange(4) * .02
+        roll = .4
+        c, s = np.cos(roll), np.sin(roll)
+        q = np.tile([np.cos(roll / 2), np.sin(roll / 2), 0, 0], (4, 1))
+        pos = np.column_stack((0*t, t, t*0 + .8))
+        joint = .01 * np.arange(29)[None, :] + .25 * t[:, None]
+        np.savez(self.path / "walk_motion.npz", fps=np.array([50]),
+                 joint_pos=np.column_stack((pos, q, joint[:, ::-1])), joint_names=G1_JOINT_ORDER[::-1])
+        pairs = load_amp_motions(self.path).pairs
+        self.assertEqual(pairs.shape, (3, 134))
+        data = SimpleNamespace(
+            root_link_lin_vel_b=torch.tensor([[0., c, -s]], dtype=torch.float32).expand(4, -1),
+            root_link_ang_vel_b=torch.zeros(4, 3),
+            projected_gravity_b=torch.tensor([[0., -s, -c]], dtype=torch.float32).expand(4, -1),
+            joint_pos=torch.tensor(joint, dtype=torch.float32),
+            joint_vel=torch.full((4, 29), .25),
+        )
+        frames = robot_frame(data)
+        torch.testing.assert_close(pairs[:, :67], frames[:-1])
+        torch.testing.assert_close(pairs[:, 67:], frames[1:])
+
+    def test_rate_conversion_quaternion_continuity_and_clip_boundaries(self):
+        a = clip(n=5, fps=25, yaw_rate=1.)
+        a["base_quat_w"][1::2] *= -1
+        a["joint_pos"][:, 0] = np.arange(5) / 25
+        b = clip(n=10, fps=100)
+        b["joint_pos"][:, 0] = -1.
+        file_a, file_b = self.path / "a_retargeted.npz", self.path / "b_retargeted.npz"
+        np.savez(file_a, **a)
+        np.savez(file_b, **b)
+        library = load_amp_motions(f"{file_a};{file_b}")
+        self.assertEqual(library.audit["source_fps"], {"25": 1, "100": 1})
+        self.assertEqual(library.audit["frames"], 14)
+        self.assertEqual(library.pairs.shape, (12, 134))
+        torch.testing.assert_close(library.pairs[:8, 5], torch.ones(8))
+        torch.testing.assert_close(library.pairs[:8, 76], torch.arange(1, 9) * .02)
+        torch.testing.assert_close(library.pairs[8:, 9], -torch.ones(4))
+        torch.testing.assert_close(library.pairs[8:, 76], -torch.ones(4))
+        self.assertTrue(torch.isfinite(library.pairs).all())
+        self.assertFalse(library.command_weights(torch.zeros(1, 3)).item())
+
+    def test_unnamed_walkandrun_requires_consistent_fk(self):
+        folder = self.path / "WalkandRun"
+        folder.mkdir()
+        names, parents, offsets, rest, _ = amp_motion._walkandrun_skeleton()
+        self.assertEqual(names[0], "left_hip_pitch_joint")
+        self.assertEqual(names[6], "right_hip_pitch_joint")
+        pos, q = np.zeros((2, 30, 3)), np.zeros((2, 30, 4))
+        q[:, 0, 0] = 1
+        for i, parent in enumerate(parents):
+            parent_q = q[:, parent]
+            pos[:, i+1] = pos[:, parent] + amp_motion._local(parent_q * [1, -1, -1, -1], offsets[i])
+            q[:, i+1] = amp_motion._mul(parent_q, rest[i])
+        joints = np.zeros((2, 29))
+        args = dict(joint_pos=joints, body_pos_w=pos, body_quat_w=q, fps=50)
+        np.savez(folder / "walk.npz", **args)
+        self.assertEqual(load_amp_motions(folder).audit["formats"], {"walkandrun": 1})
+        joints[:, 6] = .2
+        np.savez(folder / "walk.npz", **args)
+        with self.assertRaisesRegex(ValueError, "Rev10"):
+            load_amp_motions(folder)
+
+    def test_rejects_bad_names_discontinuities_and_wrong_sources(self):
+        path = self.path / "walk_retargeted.npz"
+        for key, index, value in (
+            ("joint_names", 0, "unknown"), ("joint_names", 1, G1_JOINT_ORDER[0]),
+            ("joint_pos", (1, 2), np.nan), ("joint_pos", (1, 2), 2.),
+            ("base_quat_w", (1, 0), 0.), ("base_pos_w", (1, 0), 20.),
+            ("base_quat_w", 1, [0., 1., 0., 0.]),
+        ):
+            with self.subTest(key=key, value=value):
+                data = clip()
+                data[key][index] = value
+                np.savez(path, **data)
+                with self.assertRaises(ValueError):
+                    load_amp_motions(path)
+        np.savez(self.path / "vault_retargeted.npz", **clip())
+        with self.assertRaisesRegex(ValueError, "Non-locomotion"):
+            load_amp_motions(self.path / "vault_retargeted.npz")
+        np.savez(path, **clip(), obstacle_pos=np.zeros(3))
+        with self.assertRaisesRegex(ValueError, "Obstacle"):
+            load_amp_motions(path)
+
+    def test_turn_sway_is_not_independent_strafing_or_pivot(self):
+        np.savez(self.path / "turn_retargeted.npz", **clip(n=301, vy=.5, yaw_rate=1.))
+        library = load_amp_motions(self.path)
+        self.assertEqual(library.audit["strata"]["turn_left"], 300)
+        cmds = torch.tensor([[.5, 0., 1.], [0., .5, 0.], [0., 0., 1.], [-.3, 0., 1.],
+                             [0., .5, 1.], [0., 0., 0.], [.5, np.nan, 1.]])
+        torch.testing.assert_close(library.command_weights(cmds), torch.tensor([1., 0., 0., 0., 0., 0., 0.]))
+
+    def test_coverage_weights_and_stratified_sampling(self):
+        for name, data in (
+            ("stand", clip(n=1001)), ("back", clip(n=251, vx=-.4)),
+            ("left", clip(n=251, vy=.4)), ("right_pivot", clip(n=126, yaw_rate=-1.)),
+        ):
+            np.savez(self.path / f"{name}_retargeted.npz", **data)
+        library = load_amp_motions(self.path)
+        cmds = torch.tensor([[0., 0., 0.], [-.4, 0., 0.], [0., .4, 0.],
+                             [0., -.4, 0.], [0., 0., 1.], [0., 0., -1.]])
+        torch.testing.assert_close(library.command_weights(cmds), torch.tensor([1., 1., 1., 0., 0., .5]))
+        self.assertEqual(library.sample(0).shape, (0, 134))
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(3)
+            sample = library.sample(5000)
+        self.assertEqual(sample.shape, (5000, 134))
+        measured = (sample[:, 0] < -.2).float().mean().item()
+        self.assertAlmostEqual(measured, .1 / (.15 + .10 + .08 + .04 * .5), delta=.03)
+
+
+if __name__ == "__main__":
+    unittest.main()

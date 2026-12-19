@@ -1,20 +1,41 @@
-"""Register only the G1 OmniLoco experiment and its play configuration."""
+"""Register independent G1 teachers without importing either environment."""
 
 import gymnasium as gym
 
-from . import agents
-from .omni_loco_env_cfg import G1OmniLocoEnvCfg, G1OmniLocoEnvCfg_PLAY, G1OmniLocoTeacherEnv
 
-for task_id, env_cfg in (
-    ("Instinct-Unified-OmniLoco-G1-v0", G1OmniLocoEnvCfg),
-    ("Instinct-Unified-OmniLoco-G1-Play-v0", G1OmniLocoEnvCfg_PLAY),
+for task_id, cfg_cls in (
+    ("Instinct-Unified-OmniLoco-G1-v0", "G1OmniLocoEnvCfg"),
+    ("Instinct-Unified-OmniLoco-G1-Play-v0", "G1OmniLocoEnvCfg_PLAY"),
 ):
     gym.register(
         id=task_id,
-        entry_point=G1OmniLocoTeacherEnv,
+        entry_point=f"{__name__}.omni_loco_env_cfg:G1OmniLocoTeacherEnv",
         disable_env_checker=True,
         kwargs={
-            "env_cfg_entry_point": env_cfg,
-            "instinct_rl_cfg_entry_point": f"{agents.__name__}.omni_loco_ppo_cfg:G1OmniLocoPPORunnerCfg",
+            "env_cfg_entry_point": f"{__name__}.omni_loco_env_cfg:{cfg_cls}",
+            "instinct_rl_cfg_entry_point": f"{__name__}.agents.omni_loco_ppo_cfg:G1OmniLocoPPORunnerCfg",
         },
     )
+
+for task_id, cfg_cls, runner_cls in (
+    ("Instinct-Unified-OmniLoco-AMP-G1-v0", "G1OmniLocoAmpEnvCfg", "G1OmniLocoAmpRunnerCfg"),
+    ("Instinct-Unified-OmniLoco-AMP-G1-Play-v0", "G1OmniLocoAmpPlayEnvCfg", "G1OmniLocoAmpPlayRunnerCfg"),
+):
+    gym.register(
+        id=task_id,
+        entry_point=f"{__name__}.omni_loco_amp_env_cfg:G1OmniLocoAmpEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{__name__}.omni_loco_amp_env_cfg:{cfg_cls}",
+            "instinct_rl_cfg_entry_point": f"{__name__}.agents.omni_loco_amp_cfg:{runner_cls}",
+        },
+    )
+
+
+def __getattr__(name):
+    """Keep existing direct imports of the original teacher classes working."""
+    if name in {"G1OmniLocoEnvCfg", "G1OmniLocoEnvCfg_PLAY", "G1OmniLocoTeacherEnv"}:
+        from . import omni_loco_env_cfg
+
+        return getattr(omni_loco_env_cfg, name)
+    raise AttributeError(name)

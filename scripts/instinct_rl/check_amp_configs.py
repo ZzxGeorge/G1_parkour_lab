@@ -1,0 +1,182 @@
+"""Check OmniLoco Gym registrations and effective configs without building a scene."""
+
+import argparse
+import os
+import sys
+from importlib import import_module
+from pathlib import Path
+from unittest import TestCase
+
+
+BASE = "Instinct-Unified-OmniLoco-G1"
+AMP = "Instinct-Unified-OmniLoco-AMP-G1"
+
+
+def check_configs():
+    # An Isaac extension may have preloaded modules during AppLauncher startup.
+    original_modules = {
+        f"instinctlab.tasks.locomotion.config.g1.{name}"
+        for name in ("flat_env_cfg", "omni_loco_env_cfg", "agents.omni_loco_ppo_cfg")
+    }
+    preloaded = original_modules.intersection(sys.modules)
+
+    import gymnasium as gym
+    import torch
+    from isaaclab.managers import ObservationTermCfg, RewardTermCfg
+    from isaaclab_tasks.utils.parse_cfg import load_cfg_from_registry
+    from instinct_rl.amp_features import validate_front_scan
+
+    import instinctlab.tasks  # noqa: F401
+    from instinctlab.tasks.locomotion.config.g1 import omni_loco_amp_env_cfg as independent
+
+    check = TestCase()
+
+    def terms(group):
+        return tuple(name for name, value in vars(group).items() if isinstance(value, ObservationTermCfg))
+
+    def check_scan(scan, front_only):
+        check.assertEqual(scan.prim_path, "{ENV_REGEX_NS}/Robot/torso_link")
+        check.assertEqual(scan.ray_alignment, "yaw")
+        check.assertEqual(scan.offset.pos, (0.75 if front_only else 0.0, 0.0, 20.0))
+        pattern = scan.pattern_cfg
+        check.assertEqual(pattern.size, (1.5 if front_only else 3.0, 1.6))
+        check.assertEqual((pattern.resolution, pattern.ordering), (0.1, "xy"))
+        # Use the configured Isaac Lab generator. With xy ordering x varies fastest.
+        starts, directions = pattern.func(pattern, "cpu")
+        x = torch.arange(0 if front_only else -15, 16, dtype=starts.dtype, device="cpu") / 10
+        y = torch.arange(-8, 9, dtype=starts.dtype, device="cpu") / 10
+        xy = torch.stack((x.repeat(len(y)), y.repeat_interleave(len(x))), dim=1)
+        shifted = starts + starts.new_tensor(scan.offset.pos)
+        if front_only:
+            validate_front_scan(shifted)
+        torch.testing.assert_close(shifted[:, :2], xy, atol=1e-6, rtol=0)
+        torch.testing.assert_close(shifted[:, 2], starts.new_full((len(xy),), 20.0))
+        torch.testing.assert_close(directions, directions.new_tensor([0, 0, -1]).expand_as(starts))
+        return shifted
+
+    def load(task, play=False):
+        task_id = task + ("-Play-v0" if play else "-v0")
+        env = load_cfg_from_registry(task_id, "env_cfg_entry_point")
+        agent = load_cfg_from_registry(task_id, "instinct_rl_cfg_entry_point")
+        env.validate()
+        agent.validate()
+        entry = gym.spec(task_id).entry_point
+        if isinstance(entry, str):
+            module, name = entry.split(":")
+            entry = getattr(import_module(module), name)
+        if task == AMP:
+            check.assertIs(entry, independent.G1OmniLocoAmpEnv)
+            check.assertIs(type(env), independent.G1OmniLocoAmpPlayEnvCfg if play else independent.G1OmniLocoAmpEnvCfg)
+            check.assertIs(type(env.rewards), independent.G1OmniLocoAmpRewardsCfg)
+            # The two routes share Isaac Lab and robot assets, never the original environment classes.
+            configs = (
+                env, env.scene, env.actions, env.commands, env.observations, env.observations.policy,
+                env.observations.critic, env.rewards, env.events, env.terminations, env.curriculum, agent,
+            )
+            for cls in (entry, *map(type, configs)):
+                for base in cls.__mro__:
+                    check.assertNotIn(base.__module__, original_modules, cls.__name__)
+        else:
+            from instinctlab.tasks.locomotion.config.g1 import omni_loco_env_cfg as original
+
+            check.assertIs(entry, original.G1OmniLocoTeacherEnv)
+            check.assertIs(type(env), original.G1OmniLocoEnvCfg_PLAY if play else original.G1OmniLocoEnvCfg)
+            check.assertEqual(terms(env.observations.policy), original.OMNI_LOCO_OBSERVATION_TERMS)
+            check.assertEqual(independent.G1_JOINT_ORDER, original.OMNI_LOCO_JOINT_ORDER)
+            check.assertEqual(original.OMNI_LOCO_OBSERVATION_DIMS, (527, 3, 3, 3, 29, 29, 29))
+            amp_dims = (272, *original.OMNI_LOCO_OBSERVATION_DIMS[1:])
+            amp_terms = tuple(zip(original.OMNI_LOCO_OBSERVATION_TERMS, amp_dims, strict=True))
+            check.assertEqual(independent.POLICY_TERMS, amp_terms)
+        training_amp = task == AMP and not play
+        check.assertEqual(agent.experiment_name, "g1_unified_omni_loco_amp" if task == AMP else "g1_unified_omni_loco")
+        check.assertEqual(agent.algorithm.class_name, "OmniLocoAmpPPO" if training_amp else "PPO")
+        check.assertEqual(hasattr(agent.algorithm, "motion_dir"), training_amp)
+        check.assertEqual(getattr(env.observations, "amp", None) is not None, training_amp)
+        return env, agent
+
+    def compare_contract(base, candidate, play=False):
+        # Rewards and run names are independently configurable. Compare only the shared contract.
+        expected, actual = base.to_dict(), candidate.to_dict()
+        actual["observations"].pop("amp", None)
+        # Keep the central column and all forward rays in each torso-aligned row.
+        full = check_scan(base.scene.height_scanner, front_only=False).reshape(17, 31, 3)
+        front = check_scan(candidate.scene.height_scanner, front_only=True).reshape(17, 16, 3)
+        torch.testing.assert_close(front, full[:, 15:], atol=1e-6, rtol=0)
+        for scene in (expected["scene"], actual["scene"]):
+            scan = scene["height_scanner"]
+            del scan["offset"]["pos"], scan["pattern_cfg"]["size"]
+        if play:
+            expected["observations"]["policy"]["enable_corruption"] = False
+            expected["events"]["push_robot"] = None
+        for key in (
+            "actions", "observations", "commands", "terminations", "events", "scene", "sim", "monitors",
+            "decimation", "episode_length_s", "curriculum",
+        ):
+            check.assertEqual(actual[key], expected[key], key)
+        check.assertEqual(terms(candidate.observations.policy), terms(base.observations.policy))
+        check.assertEqual(terms(candidate.observations.critic), terms(base.observations.critic))
+        check.assertNotEqual(actual["rewards"], expected["rewards"])
+
+    amp, runner = load(AMP)
+    play, play_runner = load(AMP, play=True)
+    from instinct_rl import algorithms
+
+    check.assertEqual(original_modules.intersection(sys.modules), preloaded, "AMP loaded a baseline module")
+    if preloaded:
+        print(f"[INFO] Already loaded before the check: {sorted(preloaded)}")
+    check.assertTrue(issubclass(getattr(algorithms, runner.algorithm.class_name), algorithms.PPO))
+    check.assertEqual(terms(amp.observations.amp), ("state", "command"))
+    check.assertFalse(amp.observations.amp.enable_corruption)
+    check.assertFalse(amp.observations.amp.concatenate_terms)
+    baseline, ppo = load(BASE)
+    env_before, agent_before = baseline.to_dict(), ppo.to_dict()
+    compare_contract(baseline, amp)
+    agent = runner.to_dict()
+    for field in ("run_name", "experiment_name", "max_iterations"):
+        agent[field] = agent_before[field]
+    # The new algorithm adds discriminator/data options to the inherited PPO options.
+    agent["algorithm"] = {key: agent["algorithm"][key] for key in agent_before["algorithm"]}
+    agent["algorithm"]["class_name"] = "PPO"
+    check.assertEqual(agent, agent_before)
+
+    # Probe nested mutable defaults before constructing the baseline again.
+    amp.commands.base_velocity.ranges.lin_vel_x = (0.0, 0.0)
+    amp.scene.height_scanner.offset.pos = (0.0, 0.0, 0.0)
+    rewards_before = amp.rewards.to_dict()
+    reward = next(term for term in vars(amp.rewards).values() if isinstance(term, RewardTermCfg))
+    reward.weight += 1.0
+    runner.policy.actor_hidden_dims[0] = 1
+    old_play, old_runner = load(BASE, play=True)
+    compare_contract(old_play, play, play=True)
+    check.assertEqual(play.rewards.to_dict(), rewards_before)
+    check.assertEqual(play_runner.algorithm.to_dict(), old_runner.algorithm.to_dict())
+    check.assertEqual(play_runner.policy.to_dict(), ppo.policy.to_dict())
+    check.assertEqual(play_runner.normalizers.to_dict(), ppo.normalizers.to_dict())
+    check.assertFalse(play.observations.policy.enable_corruption)
+    check.assertIsNone(play.events.push_robot)
+    check.assertTrue(old_play.observations.policy.enable_corruption)
+    check.assertIsNotNone(old_play.events.push_robot)
+    for env, agent in ((baseline, ppo), load(BASE)):
+        check.assertEqual(env.to_dict(), env_before)
+        check.assertEqual(agent.to_dict(), agent_before)
+    fresh, fresh_runner = load(AMP)
+    compare_contract(baseline, fresh)
+    check.assertEqual(fresh.rewards.to_dict(), rewards_before)
+    check.assertEqual(fresh_runner.policy.to_dict(), ppo.policy.to_dict())
+    print("[PASS] Independent AMP (272 rays, 368 inputs) and PPO (527 rays, 623 inputs) configs and Play entries.")
+
+
+if __name__ == "__main__":
+    from isaaclab.app import AppLauncher
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    AppLauncher.add_app_launcher_args(parser)
+    launcher = AppLauncher(parser.parse_args())
+    try:
+        # Resolve the same source packages as train.sh in this process only.
+        source = Path(__file__).resolve().parents[2] / "source"
+        sys.path[:0] = [str(source / name) for name in ("instinctlab", "instinct_rl")]
+        os.environ.pop("AMP_MOTION_DIR", None)
+        check_configs()
+    finally:
+        launcher.app.close()

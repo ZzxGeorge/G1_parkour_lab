@@ -58,18 +58,16 @@ def check_tasks(classes):
             if ref not in classes:
                 raise ValueError(f"{id}: missing class {ref}")
 
-    # Execute the real registration loops. OmniLoco imports its classes eagerly,
-    # so stand in for them with the same module:class strings as the other tasks.
-    loco = "instinctlab.tasks.locomotion.config.g1.omni_loco_env_cfg"
-    names = {ref.split(":")[1]: ref for ref in classes if ref.startswith(loco + ":")}
-    stubs = {"gymnasium": SimpleNamespace(register=register), loco: SimpleNamespace(**names)}
+    # Every task must register without importing an Isaac environment or AMP data.
+    stubs = {"gymnasium": SimpleNamespace(register=register)}
     with patch.dict(sys.modules, stubs), patch.object(sys, "path", [str(SOURCE), *sys.path]):
         importlib.import_module("instinctlab")
 
     required = {f"Instinct-{task}-G1{play}-v0" for task in PIPELINE for play in ("", "-Play")}
-    if missing := required - registered:
+    amp = {f"Instinct-Unified-OmniLoco-AMP-G1{play}-v0" for play in ("", "-Play")}
+    if missing := (required | amp) - registered:
         raise ValueError(f"Missing training or play tasks: {sorted(missing)}")
-    print(f"Checked {len(registered)} Gym registrations including {len(required)} pipeline tasks")
+    print(f"Checked {len(registered)} Gym registrations including {len(required)} baseline and {len(amp)} AMP tasks")
 
 
 def check_robot():
