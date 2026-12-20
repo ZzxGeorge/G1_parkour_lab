@@ -14,7 +14,10 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from .amp_features import DEFAULT_MOTION_PATH, FRAME_DIM, G1_JOINT_ORDER, MOTION_BUNDLE_PATH, amp_frame
+from .amp_features import (
+    DEFAULT_MOTION_PATH, DISC_FRAME_DIM, ENDPOINT_BODIES, FRAME_DIM, G1_JOINT_ORDER, MOTION_BUNDLE_PATH,
+    PALM_OFFSETS, amp_frame,
+)
 
 
 FPS = 50
@@ -172,23 +175,27 @@ def _pairs(pos, quat, joints):
     return torch.cat((frame[:-1], frame[1:]), dim=1)
 
 
-def _reset_poses(pos, quat, joints, joint_names):
-    """One (z, wxyz) per pair start. Evaluate both feet after any 50 Hz resampling."""
+def _training_geometry(pos, quat, joints, joint_names):
+    """One Rev10 FK pass after resampling gives RSI heights and discriminator endpoints."""
     names, parents, offsets, rest, axes = _walkandrun_skeleton()
-    # Compute only the vertical component of FK. Use the same physical collision
-    # spheres as Isaac, including toe/heel pitch and lateral roll on both feet.
+    # Conjugating the input to _local rotates a link-local offset into world space.
+    conjugate = np.array([1., -1., -1., -1.])
     up = np.array([0., 0., 1.])
-    z, rotations = [pos[:, 2]], [quat]
+    positions, rotations = [pos], [quat]
     bottom = np.full(len(pos), np.inf)
-    feet = {f"{side}_ankle_roll_joint" for side in ("left", "right")}
+    endpoints = {}
+    palms = dict(zip(ENDPOINT_BODIES[:2], PALM_OFFSETS, strict=True))
     for i, name in enumerate(names):
         parent = parents[i]
-        z.append(z[parent] + _local(rotations[parent], up) @ offsets[i])
+        positions.append(positions[parent] + _local(rotations[parent] * conjugate, offsets[i]))
         half = joints[:, joint_names.index(name)] * .5
         rotation = np.column_stack((np.cos(half), np.sin(half[:, None]) * axes[i]))
         rotations.append(_mul(_mul(rotations[parent], rest[i]), rotation))
-        if name in feet:
-            link = name.removesuffix("_joint") + "_link"
+        link = name.removesuffix("_joint") + "_link"
+        if link in palms:
+            endpoints[link] = positions[-1] + _local(rotations[-1] * conjugate, palms[link])
+        elif link in ENDPOINT_BODIES[2:]:
+            endpoints[link] = positions[-1]
             spheres = _rev10_urdf().findall(f"link[@name='{link}']/collision")
             if len(spheres) != 4:
                 raise ValueError(f"Expected four Rev10 collision spheres on {link}")
@@ -196,16 +203,14 @@ def _reset_poses(pos, quat, joints, joint_names):
             for sphere in spheres:
                 center = np.fromstring(sphere.find("origin").attrib["xyz"], sep=" ")
                 radius = float(sphere.find("geometry/sphere").attrib["radius"])
-                bottom = np.minimum(bottom, z[-1] + local_up @ center - radius)
-            feet.remove(name)
-            if not feet:
-                break
-    if feet or not np.isfinite(bottom).all():
-        raise ValueError("Invalid Rev10 foot geometry for reference initialization")
+                bottom = np.minimum(bottom, positions[-1][:, 2] + local_up @ center - radius)
+    if len(endpoints) != len(ENDPOINT_BODIES) or not np.isfinite(bottom).all():
+        raise ValueError("Invalid Rev10 endpoint geometry")
     # Remove penetration with a 2 mm margin. Never lower an airborne reference
     # or differentiate this correction into the expert velocities.
     height = pos[:, 2] + np.maximum(0., .002 - bottom)
-    return np.column_stack((height, quat))[:-1]
+    local = np.column_stack([_local(quat, endpoints[name] - pos) for name in ENDPOINT_BODIES])
+    return np.column_stack((height, quat))[:-1], torch.from_numpy(local.astype(np.float32))
 
 
 def _speeds(pos, quat):
@@ -257,10 +262,14 @@ def _histograms(speeds):
 
 
 class AmpMotionLibrary:
-    def __init__(self, pairs, labels, sustained, audit, reset_poses=None):
+    def __init__(self, pairs, labels, sustained, audit, reset_poses=None, disc_pairs=None, clip_steps=None):
         self.pairs = pairs
         self.audit = audit
         self.reset_poses = reset_poses
+        self.disc_pairs = disc_pairs
+        if disc_pairs is not None:
+            self._clip_steps = torch.tensor(clip_steps, device=pairs.device)
+            self._clip_starts = self._clip_steps.cumsum(0) - self._clip_steps
         counts = np.bincount(labels, minlength=len(STRATA))
         supported = np.bincount(labels[sustained], minlength=len(STRATA))
         confidence = np.minimum(supported / (5 * FPS), 1.)
@@ -283,18 +292,47 @@ class AmpMotionLibrary:
         self._cdf = torch.tensor(cdf / cdf[-1], dtype=torch.float32, device=pairs.device)
 
     def sample(self, count):
+        """Legacy speed-stratified sampling for offline comparisons only."""
         u = torch.rand(count, device=self.pairs.device)
         return self.pairs[torch.searchsorted(self._cdf, u, right=True)]
 
+    def preload_expert(self, count):
+        """Sample raw discriminator pairs at continuous phases within individual clips."""
+        if self.disc_pairs is None:
+            raise RuntimeError("Expert preloading requires the WalkandRun training library")
+        if not isinstance(count, int) or count <= 0:
+            raise ValueError("Expert preload count must be a positive integer")
+        out = self.disc_pairs.new_empty((count, 2, DISC_FRAME_DIM))
+        # Bound the temporary GPU gather even for a large preload cache.
+        for batch in out.split(32768):
+            # WalkandRun has no MotionWeight, so every clip has equal probability.
+            clip = torch.randint(len(self._clip_steps), (len(batch),), device=out.device)
+            steps = self._clip_steps[clip]
+            # TienKung samples max(0, U * duration - control_dt - frame_dt)
+            # then maps time / duration * num_frames to a fractional frame index.
+            # Here control_dt == frame_dt == 0.02 s. Clip the final interval
+            # locally so even a two-frame clip cannot bleed into its neighbour.
+            # Keep only these scalar times in double precision, like the
+            # reference loader. Long clips amplify float32 phase roundoff.
+            duration = steps.double() / FPS
+            start = (torch.rand(len(batch), device=out.device, dtype=torch.float64) * duration - 2 / FPS).clamp_min_(0)
+            times = torch.stack((start, start + 1 / FPS), dim=1)
+            phase = times / duration[:, None] * (steps[:, None] + 1)
+            lo = torch.minimum(phase.long(), steps[:, None] - 1)
+            alpha = (phase - lo).clamp_max_(1).to(out.dtype).unsqueeze(-1)
+            left, right = self.disc_pairs[self._clip_starts[clip, None] + lo].chunk(2, dim=-1)
+            torch.lerp(left, right, alpha, out=batch)
+        return out.flatten(1)
+
     def sample_reset(self, count):
-        """Uniform random phases, independent of the discriminator's stratified sampling."""
+        """Uniform random recorded phases, independent of expert preloading."""
         if self.reset_poses is None:
             raise RuntimeError("RSI requires the WalkandRun training library")
         ids = torch.randint(len(self.pairs), (count,), device=self.pairs.device)
         return self.reset_poses[ids], self.pairs[ids, :FRAME_DIM]
 
     def command_weights(self, command):
-        """Gate only the AMP bonus, leaving all velocity objectives intact."""
+        """Legacy coverage diagnostic. The discriminator is unconditional."""
         weight = self._confidence[_strata(command)]
         x, y, yaw = command.T
         # Rotation alone cannot supply a missing backward or lateral skill.
@@ -351,7 +389,7 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
         raise ValueError(f"AMP training requires a single WalkandRun directory. Set AMP_MOTION_DIR={DEFAULT_MOTION_PATH}")
     if len(joint_names) != 29 or set(joint_names) != set(G1_JOINT_ORDER):
         raise ValueError("Expected a unique permutation of G1 joint names")
-    pairs, speeds, labels, sustained, reset_poses = [], [], [], [], []
+    pairs, speeds, labels, sustained, reset_poses, disc_pairs = [], [], [], [], [], []
     formats, rates = Counter(), Counter()
     for file in _motion_files(path):
         try:
@@ -359,13 +397,22 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
             if walkandrun_only and kind != "walkandrun":
                 raise ValueError(f"Expected WalkandRun data for AMP training, found {kind}")
             pos, quat, joints = _resample(fps, pos, quat, joints)
+            pairs.append(_pairs(pos, quat, joints))
             if walkandrun_only:
-                reset_poses.append(_reset_poses(pos, quat, joints, joint_names))
+                poses, points = _training_geometry(pos, quat, joints, joint_names)
+                reset_poses.append(poses)
+                # Reuse the exact q and qdot used by RSI. Pair within a clip
+                # before concatenating to exclude artificial motion boundaries.
+                q_qd = pairs[-1].view(-1, 2, FRAME_DIM)[..., 9:]
+                if tuple(joint_names) != G1_JOINT_ORDER:
+                    order = [joint_names.index(name) for name in G1_JOINT_ORDER]
+                    q_qd = q_qd.view(-1, 2, 2, 29)[..., order].flatten(2)
+                points = torch.stack((points[:-1], points[1:]), dim=1)
+                disc_pairs.append(torch.cat((q_qd, points), dim=-1).flatten(1))
         except (KeyError, ValueError, TypeError) as exc:
             raise ValueError(f"{file}: {exc}") from exc
         formats[kind] += 1
         rates[f"{fps:g}"] += 1
-        pairs.append(_pairs(pos, quat, joints))
         speeds.append(_speeds(pos, quat))
         labels.append(_strata(speeds[-1]))
         sustained.append(_sustained(labels[-1]))
@@ -376,4 +423,6 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
         "histograms": _histograms(np.concatenate(speeds)),
     }
     poses = data.new_tensor(np.concatenate(reset_poses)) if reset_poses else None
-    return AmpMotionLibrary(data, np.concatenate(labels), np.concatenate(sustained), audit, poses)
+    expert = torch.cat(disc_pairs).to(device) if disc_pairs else None
+    return AmpMotionLibrary(data, np.concatenate(labels), np.concatenate(sustained), audit,
+                            poses, expert, [len(clip) for clip in pairs])

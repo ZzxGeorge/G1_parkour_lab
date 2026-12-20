@@ -130,7 +130,17 @@ def check_configs():
         check.assertEqual(hasattr(agent.algorithm, "motion_dir"), training_amp)
         if training_amp:
             check.assertEqual(agent.algorithm.motion_dir, "data/amp_locomotion/WalkandRun")
-            check.assertEqual(agent.algorithm.discriminator_reward_coef, 0.003)
+            check.assertEqual(agent.algorithm.discriminator_reward_coef, 0.3)
+            check.assertEqual(agent.algorithm.amp_task_reward_lerp, 0.7)
+            check.assertEqual(agent.algorithm.amp_discr_hidden_dims, [1024, 512, 256])
+            check.assertEqual(agent.algorithm.amp_replay_buffer_size, 100000)
+            check.assertEqual(agent.algorithm.amp_num_preload_transitions, 200000)
+            check.assertEqual(agent.algorithm.discriminator_gradient_penalty_coef, 10.0)
+            check.assertEqual(agent.algorithm.optimizer_class_name, "Adam")
+            check.assertEqual(agent.algorithm.entropy_coef, 0.005)
+            endpoints = env.observations.amp.state.params["asset_cfg"]
+            check.assertTrue(endpoints.preserve_order)
+            check.assertEqual(tuple(endpoints.body_names), independent.ENDPOINT_BODIES)
         check.assertEqual(getattr(env.observations, "amp", None) is not None, training_amp)
         return env, agent
 
@@ -177,6 +187,8 @@ def check_configs():
     # The new algorithm adds discriminator/data options to the inherited PPO options.
     agent["algorithm"] = {key: agent["algorithm"][key] for key in agent_before["algorithm"]}
     agent["algorithm"]["class_name"] = "PPO"
+    for key in ("optimizer_class_name", "entropy_coef"):
+        agent["algorithm"][key] = agent_before["algorithm"][key]
     check.assertEqual(agent, agent_before)
 
     # Probe nested mutable defaults before constructing the baseline again.

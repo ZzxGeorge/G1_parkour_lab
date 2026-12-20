@@ -26,6 +26,8 @@ def main():
         audit = load_amp_motions(path, G1_JOINT_ORDER, walkandrun_only=args.path is None).audit
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
+    audit["sampling_note"] = ("probabilities and command_weights describe legacy BCE sampling only. "
+                              "LSGAN preloads continuous phases from equally weighted WalkandRun clips.")
     if args.json:
         print(json.dumps(audit, indent=2))
         return
@@ -33,7 +35,8 @@ def main():
     print(f"{audit['clips']} clips at {FPS} Hz, {audit['frames']} frames, "
           f"{audit['pairs']} within-clip pairs, {audit['duration_s']:.2f} s of intervals")
     print("Yaw-frame estimates over 0.82 s. Run means speed >= 1.5 m/s. Sustained means >= 0.4 s.")
-    print(f"{'stratum':<15}{'pairs':>8}{'seconds':>10}{'sustained':>12}{'sample %':>10}{'AMP gate':>10}")
+    print(audit["sampling_note"])
+    print(f"{'stratum':<15}{'pairs':>8}{'seconds':>10}{'sustained':>12}{'BCE %':>10}{'BCE gate':>10}")
     for name, count in audit["strata"].items():
         print(f"{name:<15}{count:>8}{count / FPS:>10.2f}{audit['sustained'][name]:>12}"
               f"{100 * audit['probabilities'][name]:>10.2f}{audit['command_weights'][name]:>10.3f}")

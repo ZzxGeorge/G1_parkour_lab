@@ -4,7 +4,9 @@ import os
 
 from isaaclab.utils import configclass
 
-from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, training_motion_path
+from instinct_rl.amp_features import (
+    AMP_POLICY_DIM, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DEFAULT_TASK_LERP, training_motion_path,
+)
 from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
 from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
@@ -15,13 +17,13 @@ class OmniLocoAmpAlgorithmCfg(AlgorithmCfg):
     class_name = "OmniLocoAmpPPO"
     motion_dir: str = DEFAULT_MOTION_PATH
     discriminator_reward_coef: float = DEFAULT_STYLE_COEF
-    discriminator_loss_func: str = "BCEWithLogitsLoss"
-    discriminator_reward_type: str = "log"
-    discriminator_kwargs: dict = {"hidden_sizes": [256, 128], "nonlinearity": "ELU"}
-    discriminator_optimizer_kwargs: dict = {"lr": 1.0e-4, "weight_decay": 1.0e-4}
+    amp_task_reward_lerp: float = DEFAULT_TASK_LERP
+    amp_discr_hidden_dims: list[int] = [1024, 512, 256]
+    amp_replay_buffer_size: int = 100_000
+    amp_num_preload_transitions: int = 200_000
     discriminator_gradient_penalty_coef: float = 10.0
-    discriminator_batch_size: int = 4096
-    discriminator_updates: int = 4
+    optimizer_class_name = "Adam"
+    entropy_coef = 0.005
 
 
 @configclass
@@ -43,4 +45,4 @@ class G1OmniLocoAmpRunnerCfg(G1OmniLocoAmpPlayRunnerCfg):
 
     def __post_init__(self):
         self.algorithm.motion_dir = training_motion_path(os.environ.get("AMP_MOTION_DIR") or self.algorithm.motion_dir)
-        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_walkandrun"
+        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_walkandrun_lsgan"

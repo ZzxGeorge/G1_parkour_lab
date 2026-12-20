@@ -19,9 +19,11 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "source/instinct_rl"))
 
 from instinct_rl.algorithms import OmniLocoAmpPPO, PPO
+from instinct_rl.algorithms.omni_loco_amp import _PairReplay
 from instinct_rl.algorithms.heterogeneous_dagger import TeacherAdapter, TeacherSpec
 from instinct_rl.amp_features import (
-    AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, G1_JOINT_ORDER, validate_front_scan,
+    AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DISC_FRAME_DIM, G1_JOINT_ORDER,
+    validate_front_scan,
 )
 from scripts.instinct_rl.eval_amp_loco import check_teacher
 from scripts.tests.test_amp_commands import make_term
@@ -42,8 +44,8 @@ def config(coef=DEFAULT_STYLE_COEF, steps=2, ppo_only=False):
                      entropy_coef=0.008, schedule="adaptive", gamma=0.99, lam=0.95, desired_kl=0.01)
     if not ppo_only:
         algorithm.update(class_name="OmniLocoAmpPPO", motion_dir=MOTIONS, discriminator_reward_coef=coef,
-                         discriminator_kwargs={"hidden_sizes": [256, 128], "nonlinearity": "ELU"},
-                         discriminator_optimizer_kwargs=dict(lr=1e-4, weight_decay=1e-4))
+                         optimizer_class_name="Adam", entropy_coef=.005, amp_num_preload_transitions=1024,
+                         amp_replay_buffer_size=1024)
     return dict(num_steps_per_env=steps, save_interval=500, algorithm=algorithm,
                 policy=dict(class_name="ActorCritic", actor_hidden_dims=[256, 128, 128],
                             critic_hidden_dims=[256, 128, 128], activation="elu", init_noise_std=0.3),
@@ -65,7 +67,7 @@ class VectorFixture:
     def get_obs_format(self):
         groups = {"policy": self.policy, "critic": {"privileged": (99,)}}
         if self.amp:
-            groups["amp"] = {"state": (67,), "command": (3,)}
+            groups["amp"] = {"state": (DISC_FRAME_DIM,), "command": (3,)}
         return groups
 
     def get_observations(self):
@@ -76,7 +78,7 @@ class VectorFixture:
             command = torch.zeros(n, 3)
             command[:, 0] = 0.6
             command[2, 0] = -0.5
-            pack["amp"] = torch.cat((torch.randn(n, 67), command), 1)
+            pack["amp"] = torch.cat((torch.randn(n, DISC_FRAME_DIM), command), 1)
         return obs, {"observations": pack}
 
     reset = get_observations
@@ -139,19 +141,23 @@ class AmpTests(unittest.TestCase):
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
     def runner(self, coef=DEFAULT_STYLE_COEF):
-        fake = SimpleNamespace(audit={"command_weights": {"forward": 0.5}},
-                               pairs=torch.randn(16, 134), sample=lambda n: torch.randn(n, 134),
-                               command_weights=lambda cmd: (cmd[:, 0] > 0).float() * 0.5)
+        fake = SimpleNamespace(audit={}, disc_pairs=torch.randn(16, 140),
+                               preload_expert=lambda n: torch.randn(n, 140))
         with patch("instinct_rl.amp_motion.load_amp_motions", return_value=fake) as load:
             runner = OnPolicyRunner(VectorFixture(), config(coef))
             self.assertEqual(load.call_count, int(coef > 0))
         return runner
 
-    def test_unreachable_only_reference_pool_is_rejected(self):
-        with patch("instinct_rl.amp_motion.load_amp_motions") as load:
-            load.return_value.audit = {"command_weights": {"run": 1.0, "stand": 0.0}}
-            with self.assertRaisesRegex(ValueError, "no sustained coverage"):
-                OnPolicyRunner(VectorFixture(), config())
+    def test_replay_wrap_and_large_rollout(self):
+        replay = _PairReplay(5, 1, "cpu")
+        data = torch.arange(12.).unsqueeze(1)
+        replay.insert(data[:4])
+        replay.insert(data[4:7])
+        torch.testing.assert_close(replay.data.flatten().sort().values, torch.arange(2., 7.))
+        replay.insert(data)
+        self.assertEqual(replay.size, 5)
+        torch.testing.assert_close(replay.data.flatten().sort().values, torch.arange(7., 12.))
+        self.assertTrue((replay.sample(50) >= 7).all())
 
     def test_legacy_root_selects_only_walkandrun_and_blocks_php_overrides(self):
         root = ROOT / "data/amp_locomotion"
@@ -169,10 +175,10 @@ class AmpTests(unittest.TestCase):
             with self.subTest(path=override), self.assertRaisesRegex(ValueError, "single WalkandRun"):
                 OnPolicyRunner(VectorFixture(), copy.deepcopy(cfg))
 
-        # Simulate the normalization statistics saved by the old mixed-data run.
+        # The old BCE objective and separate optimizer cannot resume as joint LSGAN.
         state = alg.state_dict()
-        state["discriminator"]["frame_mean"] = load_amp_motions(root).pairs.reshape(-1, 67).mean(0)
-        with self.assertRaisesRegex(ValueError, "motion statistics changed"):
+        del state["amp_method"]
+        with self.assertRaisesRegex(ValueError, "older BCE"):
             alg.load_state_dict(state)
 
     def test_incomplete_resume_or_different_data_is_rejected(self):
@@ -180,11 +186,11 @@ class AmpTests(unittest.TestCase):
         state = alg.state_dict()
         with self.assertRaisesRegex(ValueError, "normalization"):
             alg.load_state_dict(dict(state, iter=12))
-        state["discriminator"]["frame_mean"] = state["discriminator"]["frame_mean"] + 1
+        state["amp_motion_stats"] = state["amp_motion_stats"] + 1
         with self.assertRaisesRegex(ValueError, "motion statistics changed"):
             alg.load_state_dict(state)
-        del state["optimizer_state_dict"]
-        with self.assertRaisesRegex(ValueError, "PPO optimizer"):
+        del state["amp_optimizer_state_dict"]
+        with self.assertRaisesRegex(ValueError, "joint Adam"):
             alg.load_state_dict(state)
 
     def test_joint_and_actor_contract(self):
@@ -228,25 +234,29 @@ class AmpTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "size mismatch for actor"):
                     other.load(path)
 
-    def test_auto_reset_timeout_coverage_and_single_reward(self):
+    def test_auto_reset_timeout_and_single_unconditional_mixed_reward(self):
         runner = self.runner()
         alg = runner.alg
         self.assertIsInstance(alg, OmniLocoAmpPPO)
         for p in alg.discriminator.parameters():
             p.data.zero_()
         task, info = rollout(runner)
-        expected = task.clone()
+        expected = 0.7 * task
         expected[1] += 0.99 * alg.storage.values[-1, 1]
-        expected[3:] += 0.003 * 0.5 * torch.log(torch.tensor(2.0))
+        expected[2:] += 0.0675  # D=0, includes the backward command. No coverage multiplier.
         torch.testing.assert_close(alg.storage.rewards[-1], expected)
-        self.assertTrue(torch.equal(alg.eligible, torch.tensor([[False] * 3 + [True] * 5] * 2)))
-        self.assertEqual(info["step"]["discriminator_reward"][:3].count_nonzero(), 0)
-        self.assertTrue(torch.isfinite(alg.amp_storage.actor_states).all())
+        self.assertTrue(torch.equal(alg.eligible, torch.tensor([[False] * 2 + [True] * 6] * 2)))
+        self.assertAlmostEqual(info["step"]["AMP/style_weighted"].item(), 6 / 8 * .0675)
+        torch.testing.assert_close(info["step"]["AMP/mixed_reward"], .7 * task.mean() + 6 / 8 * .0675)
+        self.assertTrue(torch.isfinite(alg._pairs).all())
         self.assertFalse(alg.storage.rewards.requires_grad)
-        PPO.update(alg, 0)
+        # PPO alone has no gradient path to D through scalar rewards.
+        batch = next(alg.storage.mini_batch_generator(1, 1))
+        losses, _, _ = PPO.compute_losses(alg, batch)
+        sum(losses.values()).backward()
         self.assertTrue(all(p.grad is None for p in alg.discriminator.parameters()))
 
-    def test_pair_uses_current_command_and_exact_successor(self):
+    def test_pair_uses_exact_successor_without_command_or_nonfinite_rows(self):
         runner = self.runner()
         alg = runner.alg
         with torch.inference_mode():
@@ -257,10 +267,12 @@ class AmpTests(unittest.TestCase):
             inputs[2]["amp"].zero_()
             _, next_info = runner.env.get_observations()
             obs, critic, pack = runner._normalize_observation_pack(next_info["observations"])
-            pack["amp"][:, 67:] = 0
+            pack["amp"][:, DISC_FRAME_DIM:] = 0
+            pack["amp"][2, 0] = float("nan")
             alg.process_env_step(torch.zeros(8, 1), torch.zeros(8), next_info, obs, critic)
-            pair = torch.cat((before[:, :67], pack["amp"][:, :67]), dim=1)
-            torch.testing.assert_close(alg.amp_storage.actor_states[0], alg._normalize_pair(pair))
+            pair = torch.cat((before[:, :DISC_FRAME_DIM], pack["amp"][:, :DISC_FRAME_DIM]), dim=1)
+            pair[2] = 0
+            torch.testing.assert_close(alg._pairs[0], pair)
             self.assertEqual(alg.eligible[0].sum(), 7)
 
     def test_all_invalid_still_updates_ppo(self):
@@ -273,8 +285,8 @@ class AmpTests(unittest.TestCase):
         self.assertEqual(stats["AMP/return_style_raw"], 0)
         self.assertEqual(stats["AMP/return_style_weighted"], 0)
         self.assertTrue(torch.isfinite(stats["AMP/return_task"]))
-        self.assertFalse(runner.alg.discriminator_optimizer.state)
-        self.assertEqual(runner.alg.amp_storage.step, 0)
+        self.assertTrue(all(p not in runner.alg.optimizer.state for p in runner.alg.discriminator.parameters()))
+        self.assertEqual(runner.alg.replay.size, 0)
 
     def test_zero_style_and_baseline_are_independent(self):
         for runner in (self.runner(0.0), OnPolicyRunner(VectorFixture(baseline=True), config(ppo_only=True))):
@@ -348,15 +360,24 @@ class AmpTests(unittest.TestCase):
             self.assertEqual(stats["AMP/reset_count"], 2 * 24 + (32 if iteration == 0 else 0))
             self.assertTrue(0 < stats["AMP/rsi_fraction"] < 1)
             self.assertTrue(all(torch.isfinite(v).all() for v in (*losses.values(), *stats.values())))
-            self.assertEqual(stats["amp_updates"], 4)
+            self.assertEqual(stats["amp_updates"], 20)
+            self.assertEqual(stats["AMP/replay_size"], min(1024, (iteration + 1) * 24 * 30))
+            self.assertAlmostEqual(alg.discriminator.count.item(), 1e-4 + (iteration + 1) * 20 * 192 * 2)
+            torch.testing.assert_close(losses["amp_total_loss"],
+                                       losses["discriminator_loss"] + 10 * losses["discriminator_gradient_penalty"])
+            torch.testing.assert_close(losses["total_loss"], losses["surrogate_loss"] + losses["value_loss"]
+                                       + .005 * losses["entropy"] + losses["amp_total_loss"])
+            self.assertIs(type(alg.optimizer), torch.optim.Adam)
+            self.assertEqual([g["weight_decay"] for g in alg.optimizer.param_groups], [0., .001, .1])
+            self.assertTrue(all(g["lr"] == alg.learning_rate for g in alg.optimizer.param_groups))
             self.assertTrue(all(torch.isfinite(p.grad).all() for p in alg.discriminator.parameters()))
             self.assertTrue(all(torch.isfinite(v).all() for v in infos["step"].values()))
         self.assertFalse(torch.equal(d0, next(alg.discriminator.parameters())))
         self.assertFalse(torch.equal(a0, next(alg.actor_critic.actor.parameters())))
         if iterations > 1:
-            print(f"CPU fixture x{iterations}: BCE={losses['discriminator_loss'].item():.6f}, "
-                  f"GP={losses['discriminator_gradient_penalty'].item():.6f}, "
-                  f"PPO loss={losses['total_loss'].item():.6f}", file=sys.stderr)
+            print(f"CPU fixture x{iterations}: MSE={losses['discriminator_loss'].item():.6f}, "
+                  f"GP x10={10 * losses['discriminator_gradient_penalty'].item():.6f}, "
+                  f"joint loss={losses['total_loss'].item():.6f}", file=sys.stderr)
 
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / f"model_{iterations}.pt"
@@ -380,14 +401,19 @@ class AmpTests(unittest.TestCase):
             resumed.load(path)
             self.assertEqual(resumed.env.term.completed_steps, iterations * 24)
             self.assertEqual(resumed.current_learning_iteration, iterations)
-            torch.testing.assert_close(resumed.alg.state_dict(), alg.state_dict())
+            restored, saved = resumed.alg.state_dict(), alg.state_dict()
+            self.assertEqual(restored.pop("amp_method"), saved.pop("amp_method"))
+            self.assertEqual(restored["amp_optimizer_state_dict"].pop("param_groups"),
+                             saved["amp_optimizer_state_dict"].pop("param_groups"))
+            torch.testing.assert_close(restored, saved)
+            self.assertEqual(resumed.alg.replay.size, 0)
             self.assertEqual(resumed.alg.learning_rate, alg.learning_rate)
             rollout(resumed)
             losses, stats = resumed.alg.update(iterations)
             self.assertEqual(stats["Commands/steps"], (iterations + 1) * 24)
             self.assertTrue(torch.isfinite(losses["amp_total_loss"]))
             bad = resumed.alg.state_dict()
-            bad.pop("discriminator_optimizer")
+            bad.pop("amp_optimizer_state_dict")
             with self.assertRaisesRegex(ValueError, "optimizer"):
                 resumed.alg.load_state_dict(bad)
 

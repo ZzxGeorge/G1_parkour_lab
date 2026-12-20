@@ -1,5 +1,6 @@
 """Simulator-independent G1 AMP feature contract, also used by the offline audit."""
 
+from functools import lru_cache
 from pathlib import Path
 
 import torch
@@ -7,7 +8,8 @@ import torch
 
 MOTION_BUNDLE_PATH = "data/amp_locomotion"
 DEFAULT_MOTION_PATH = f"{MOTION_BUNDLE_PATH}/WalkandRun"
-DEFAULT_STYLE_COEF = 0.003  # Per 50 Hz step. PPO applies this once, without another dt.
+DEFAULT_STYLE_COEF = 0.3  # Before interpolation with the per-step task reward.
+DEFAULT_TASK_LERP = 0.7
 
 
 def training_motion_path(path):
@@ -29,7 +31,35 @@ G1_JOINT_ORDER = tuple(
     )
     for side in (("left_", "right_") if not name.startswith("waist") else ("",))
 )
-FRAME_DIM = 67
+FRAME_DIM = 67  # Existing pelvis state for RSI, evaluation and offline audits.
+
+# WalkandRun omits the two fixed hand links. Reconstruct the G1 palm origins
+# from the wrist-yaw links using the Rev10 left/right_hand_palm_joint offsets.
+ENDPOINT_BODIES = ("left_wrist_yaw_link", "right_wrist_yaw_link", "left_ankle_roll_link", "right_ankle_roll_link")
+PALM_OFFSETS = ((.0415, .003, 0.), (.0415, -.003, 0.))
+DISC_FRAME_DIM = 2 * len(G1_JOINT_ORDER) + 3 * len(ENDPOINT_BODIES)
+
+
+@lru_cache(maxsize=8)
+def _palm_offsets(device, dtype):
+    # Avoid a host-to-device copy on every physics observation.
+    return torch.tensor(PALM_OFFSETS, device=device, dtype=dtype).unsqueeze(0)
+
+
+def _rotate(q, v, *, inverse=False):
+    """Apply unit wxyz quaternions to broadcastable batches of points."""
+    w, xyz = q[..., :1], q[..., 1:]
+    t = 2 * torch.linalg.cross(xyz, v)
+    return v + (-w if inverse else w) * t + torch.linalg.cross(xyz, t)
+
+
+def disc_frame(data, body_ids):
+    """G1 joint positions, velocities and four pelvis-relative endpoints (70-D)."""
+    rel = data.body_link_pos_w[:, body_ids] - data.root_link_pos_w[:, None]
+    wrists = data.body_link_quat_w[:, body_ids[:2]]
+    rel[:, :2] += _rotate(wrists, _palm_offsets(rel.device, rel.dtype))
+    local = _rotate(data.root_link_quat_w[:, None], rel, inverse=True)
+    return torch.cat((data.joint_pos, data.joint_vel, local.flatten(1)), dim=-1)
 
 # The policy sees a forward height map. None of these rays enter the discriminator.
 AMP_POLICY_TERMS = (

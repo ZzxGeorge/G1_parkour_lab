@@ -24,7 +24,7 @@ from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 import instinctlab.envs.mdp as instinct_mdp
 import instinctlab.tasks.locomotion.mdp as locomotion_mdp
 from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS as POLICY_TERMS
-from instinct_rl.amp_features import G1_JOINT_ORDER, robot_frame, validate_front_scan
+from instinct_rl.amp_features import ENDPOINT_BODIES, G1_JOINT_ORDER, disc_frame, validate_front_scan
 from instinctlab.assets.unitree_g1 import G1_29DOF_REV10_PELVIS_CFG, beyondmimic_g1_29dof_actuators
 from instinctlab.envs import InstinctRlEnv
 from instinctlab.monitors import MonitorTermCfg
@@ -116,14 +116,16 @@ class AmpCriticCfg(ObsGroup):
         self.concatenate_terms = False
 
 
-def amp_state(env):
-    return robot_frame(env.scene["robot"].data)
+def amp_state(env, asset_cfg):
+    return disc_frame(env.scene[asset_cfg.name].data, asset_cfg.body_ids)
 
 
 @configclass
 class AmpObservationsCfg(ObsGroup):
-    # Only the 67 state elements enter D. The command gates coverage.
-    state = ObsTerm(func=amp_state)
+    # Keep the command for curriculum logging only. D sees two 70-D poses.
+    state = ObsTerm(func=amp_state, params={"asset_cfg": SceneEntityCfg(
+        "robot", body_names=list(ENDPOINT_BODIES), preserve_order=True,
+    )})
     command = ObsTerm(func=mdp.generated_commands, params={"command_name": "base_velocity"})
 
     def __post_init__(self):

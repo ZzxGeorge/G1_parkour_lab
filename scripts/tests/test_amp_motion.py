@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -15,7 +16,9 @@ import torch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "source/instinct_rl"))
 from instinct_rl import amp_motion
-from instinct_rl.amp_features import G1_JOINT_ORDER, robot_frame
+from instinct_rl.amp_features import (
+    DISC_FRAME_DIM, ENDPOINT_BODIES, G1_JOINT_ORDER, PALM_OFFSETS, disc_frame, robot_frame,
+)
 from instinct_rl.amp_motion import load_amp_motions
 
 
@@ -58,6 +61,61 @@ class AmpMotionTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(library.pairs).all())
         self.assertEqual(library.audit["command_weights"]["forward"], 1.)
         self.assertEqual(library.audit["command_weights"]["pivot_left"], 0.)
+        self.assertEqual(DISC_FRAME_DIM, 70)
+        self.assertEqual(library.disc_pairs.shape, (7400, 140))
+        # Compare offline FK against policy features computed directly from the
+        # recorded rigid-body poses and velocities, including both clip edges.
+        self.assertEqual(ENDPOINT_BODIES, ("left_wrist_yaw_link", "right_wrist_yaw_link",
+                                           "left_ankle_roll_link", "right_ankle_roll_link"))
+        for side, offset in zip(("left", "right"), PALM_OFFSETS, strict=True):
+            joint = amp_motion._rev10_urdf().find(f"joint[@name='{side}_hand_palm_joint']")
+            self.assertEqual(joint.find("parent").get("link"), f"{side}_wrist_yaw_link")
+            np.testing.assert_array_equal(np.fromstring(joint.find("origin").get("xyz"), sep=" "), offset)
+        names = amp_motion._walkandrun_skeleton()[0]
+        order = [names.index(name) for name in G1_JOINT_ORDER]
+        expected = []
+        for file in amp_motion._motion_files(root):
+            with np.load(file) as data:
+                pos, quat = torch.from_numpy(data["body_pos_w"]), torch.from_numpy(data["body_quat_w"])
+                robot = SimpleNamespace(
+                    joint_pos=torch.from_numpy(data["joint_pos"][:, order]),
+                    joint_vel=torch.from_numpy(data["joint_vel"][:, order]),
+                    body_link_pos_w=pos, body_link_quat_w=quat,
+                    root_link_pos_w=pos[:, 0], root_link_quat_w=quat[:, 0],
+                )
+                frames = disc_frame(robot, [22, 29, 6, 12])
+                expected.append(torch.cat((frames[:-1], frames[1:]), dim=1))
+        torch.testing.assert_close(library.disc_pairs, torch.cat(expected), atol=4e-6, rtol=1e-6)
+
+    def test_preload_continuous_time_equal_clips_and_no_boundary_leakage(self):
+        folder = self.path / "WalkandRun"
+        folder.mkdir()
+        files = amp_motion._motion_files(ROOT / amp_motion.DEFAULT_MOTION_PATH)
+        for index, n in enumerate((2, 7)):
+            with np.load(next(files)) as data:
+                np.savez(folder / f"{index}.npz", fps=50, joint_pos=data["joint_pos"][:n],
+                         body_pos_w=data["body_pos_w"][:n], body_quat_w=data["body_quat_w"][:n])
+        library = load_amp_motions(folder, walkandrun_only=True)
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            library.preload_expert(0)
+        with self.assertRaisesRegex(RuntimeError, "WalkandRun"):
+            load_amp_motions(folder).preload_expert(1)
+        # Two-frame clip has one possible pair. For the seven-frame clip,
+        # u=.5 samples at .02 and .04 s, or indices 7/6 and 14/6.
+        with patch.object(torch, "randint", return_value=torch.tensor([0, 1, 1])), \
+                patch.object(torch, "rand", return_value=torch.tensor([.99, .5, 0.])):
+            samples = library.preload_expert(3)
+        pairs = library.disc_pairs
+        torch.testing.assert_close(samples[0], pairs[0])
+        torch.testing.assert_close(samples[1, :70], torch.lerp(pairs[2, :70], pairs[2, 70:], 1/6))
+        torch.testing.assert_close(samples[1, 70:], torch.lerp(pairs[3, :70], pairs[3, 70:], 2/6))
+        torch.testing.assert_close(samples[2, :70], pairs[1, :70])
+        with torch.random.fork_rng(devices=[]):
+            torch.manual_seed(7)
+            many = library.preload_expert(32769)
+        self.assertEqual(many.shape, (32769, 140))
+        self.assertTrue(torch.isfinite(many).all())
+        self.assertAlmostEqual((many == pairs[0]).all(1).float().mean().item(), .5, delta=.02)
 
     def test_training_rejects_php_under_a_walkandrun_directory(self):
         folder = self.path / "WalkandRun"
