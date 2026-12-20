@@ -4,7 +4,7 @@ import os
 
 from isaaclab.utils import configclass
 
-from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH, training_motion_path
+from instinct_rl.amp_features import AMP_POLICY_DIM, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, training_motion_path
 from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
 from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
@@ -14,7 +14,7 @@ from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
 class OmniLocoAmpAlgorithmCfg(AlgorithmCfg):
     class_name = "OmniLocoAmpPPO"
     motion_dir: str = DEFAULT_MOTION_PATH
-    discriminator_reward_coef: float = 0.002  # per control step, no second dt
+    discriminator_reward_coef: float = DEFAULT_STYLE_COEF
     discriminator_loss_func: str = "BCEWithLogitsLoss"
     discriminator_reward_type: str = "log"
     discriminator_kwargs: dict = {"hidden_sizes": [256, 128], "nonlinearity": "ELU"}

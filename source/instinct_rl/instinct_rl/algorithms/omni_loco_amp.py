@@ -6,7 +6,7 @@ import warnings
 import torch
 import torch.nn.functional as F
 
-from instinct_rl.amp_features import FRAME_DIM, G1_JOINT_ORDER, training_motion_path
+from instinct_rl.amp_features import DEFAULT_STYLE_COEF, FRAME_DIM, G1_JOINT_ORDER, training_motion_path
 from instinct_rl.storage.amp_storage import AmpStorage
 
 from .ppo import PPO
@@ -17,7 +17,7 @@ class OmniLocoAmpPPO(WasabiPPO):
     """Use (s_t, s_{t+1}) from the same rollout and never imitate an auto-reset."""
 
     def __init__(self, *args, motion_dir, discriminator_batch_size=4096, discriminator_updates=4,
-                 discriminator_reward_coef=0.002, **kwargs):
+                 discriminator_reward_coef=DEFAULT_STYLE_COEF, **kwargs):
         super().__init__(*args, discriminator_reward_coef=discriminator_reward_coef, **kwargs)
         if self.discriminator_loss_func != "BCEWithLogitsLoss" or self.discriminator_reward_type != "log":
             raise ValueError("OmniLoco AMP uses BCEWithLogitsLoss with log style reward.")
@@ -29,12 +29,14 @@ class OmniLocoAmpPPO(WasabiPPO):
         self.discriminator_batch_size = discriminator_batch_size
         self.discriminator_updates = discriminator_updates
         self._commands = None
+        self._rsi = None
 
     def configure_action_contract(self, env):
         # Existing runner hook, called before the first training reset. Offline
         # vector fixtures without an Isaac scene can also supply fixed commands.
         if hasattr(env, "unwrapped"):
             self._commands = env.unwrapped.command_manager.get_term("base_velocity")
+            self._rsi = getattr(env.unwrapped, "amp_rsi", None)
 
     def init_storage(self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards=1):
         if torch.distributed.is_initialized():
@@ -58,6 +60,9 @@ class OmniLocoAmpPPO(WasabiPPO):
         weights = self.motions.audit["command_weights"]
         if not any(value > 0 for name, value in weights.items() if name != "run"):
             raise ValueError("AMP data has no sustained coverage inside the OmniLoco command range.")
+        if self._rsi is not None:
+            self._rsi.motions = self.motions
+            print(f"[AMP] RSI probability={self._rsi.probability}, style coefficient={self.discriminator_reward_coef}")
         # Wasabi stores complete pairs, not individual environment observations.
         pair = {"pair": (2 * FRAME_DIM,)}
         fmt = {**obs_format, self.actor_state_key: pair, self.reference_state_key: pair}
@@ -145,6 +150,8 @@ class OmniLocoAmpPPO(WasabiPPO):
             stats.update(self._commands.rollout_stats())
         if not self.discriminator_reward_coef:
             return losses, stats
+        if self._rsi is not None and self._rsi.probability:
+            stats.update(self._rsi.rollout_stats())
         if self._completed[3].item():
             for name, value in zip(("task", "style_raw", "style_weighted"), self._completed[:3]):
                 stats[f"AMP/return_{name}"] = value / self._completed[3]

@@ -90,6 +90,7 @@ def check_configs():
             entry = getattr(import_module(module), name)
         if task == AMP:
             check.assertIs(entry, independent.G1OmniLocoAmpEnv)
+            check.assertEqual(env.rsi_probability, 0.0 if play else 0.5)
             check.assertIs(type(env), independent.G1OmniLocoAmpPlayEnvCfg if play else independent.G1OmniLocoAmpEnvCfg)
             check.assertIs(type(env.rewards), independent.G1OmniLocoAmpRewardsCfg)
             term = env.rewards.foot_clearance_reward
@@ -114,6 +115,7 @@ def check_configs():
         else:
             from instinctlab.tasks.locomotion.config.g1 import omni_loco_env_cfg as original
 
+            check.assertFalse(hasattr(env, "rsi_probability"))
             check.assertIs(entry, original.G1OmniLocoTeacherEnv)
             check.assertIs(type(env), original.G1OmniLocoEnvCfg_PLAY if play else original.G1OmniLocoEnvCfg)
             check.assertEqual(terms(env.observations.policy), original.OMNI_LOCO_OBSERVATION_TERMS)
@@ -128,6 +130,7 @@ def check_configs():
         check.assertEqual(hasattr(agent.algorithm, "motion_dir"), training_amp)
         if training_amp:
             check.assertEqual(agent.algorithm.motion_dir, "data/amp_locomotion/WalkandRun")
+            check.assertEqual(agent.algorithm.discriminator_reward_coef, 0.003)
         check.assertEqual(getattr(env.observations, "amp", None) is not None, training_amp)
         return env, agent
 

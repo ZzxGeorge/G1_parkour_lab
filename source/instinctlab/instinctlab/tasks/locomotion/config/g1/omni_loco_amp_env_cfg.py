@@ -30,6 +30,7 @@ from instinctlab.envs import InstinctRlEnv
 from instinctlab.monitors import MonitorTermCfg
 from instinctlab.tasks.locomotion.mdp import amp_rewards
 from instinctlab.tasks.locomotion.mdp.amp_commands import COMMAND_RANGES, AmpVelocityCommand, AmpVelocityCommandCfg
+from instinctlab.tasks.locomotion.mdp.amp_rsi import AmpReferenceReset
 
 
 @configclass
@@ -267,6 +268,7 @@ class AmpMonitorsCfg:
 
 @configclass
 class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
+    rsi_probability: float = 0.5
     scene: AmpSceneCfg = AmpSceneCfg(num_envs=4096, env_spacing=2.5)
     actions: AmpActionsCfg = AmpActionsCfg()
     commands: AmpCommandsCfg = AmpCommandsCfg()
@@ -286,13 +288,14 @@ class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.scene.contact_forces.update_period = self.sim.dt
-        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance"
+        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_RSI"
 
 
 @configclass
 class G1OmniLocoAmpPlayEnvCfg(G1OmniLocoAmpEnvCfg):
     """Same task rewards with no discriminator features or random pushes."""
 
+    rsi_probability: float = 0.0
     scene: AmpSceneCfg = AmpSceneCfg(num_envs=1, env_spacing=2.5)
     observations: AmpPlayObservationsCfg = AmpPlayObservationsCfg()
 
@@ -312,6 +315,12 @@ class G1OmniLocoAmpEnv(InstinctRlEnv):
     def load_managers(self):
         super().load_managers()
         self._validate_teacher_contract()
+        self.amp_rsi = AmpReferenceReset(self.cfg.rsi_probability)
+
+    def _reset_idx(self, env_ids):
+        super()._reset_idx(env_ids)
+        # Run after ordinary root/joint randomization and before observations.
+        self.amp_rsi.apply(self.scene, env_ids)
 
     def _validate_teacher_contract(self):
         obs = self.observation_manager

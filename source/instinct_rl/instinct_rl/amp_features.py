@@ -7,6 +7,7 @@ import torch
 
 MOTION_BUNDLE_PATH = "data/amp_locomotion"
 DEFAULT_MOTION_PATH = f"{MOTION_BUNDLE_PATH}/WalkandRun"
+DEFAULT_STYLE_COEF = 0.003  # Per 50 Hz step. PPO applies this once, without another dt.
 
 
 def training_motion_path(path):

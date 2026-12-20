@@ -9,7 +9,9 @@
 
 AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 15 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
 
-新增的 `foot_clearance_reward` 权重为 0.5。单脚支撑时，摆动脚相对支撑脚水平移动、两踝高度差接近 8 cm 可得分。无移动指令、双脚着地或双脚腾空时为零。查看 TensorBoard 的 `Episode_Reward/foot_clearance_reward/sum`，同时回放确认左右脚交替落地。该项不强制交替。
+训练默认对每个重置的环境独立以 50% 概率执行参考状态初始化（RSI）。从 WalkandRun 均匀抽取动作帧，恢复全身姿态和速度，保留随机水平位置与偏航扰动。其余环境沿用原随机重置。风格系数由 0.002 增至 0.003。Play 和评测沿用原来的初始状态分布，均不读取动作库。
+
+`foot_clearance_reward` 权重保持 0.5。单脚支撑时，摆动脚相对支撑脚水平移动、两踝高度差接近 8 cm 可得分。无移动指令、双脚着地或双脚腾空时为零。查看 TensorBoard 的 `Episode_Reward/foot_clearance_reward/sum`，同时回放确认左右脚交替落地。该项不强制交替。
 
 **仅用 WalkandRun 的实验从头训练。** 保留此前约 8,000 轮混合库权重供回放和评测。即使同为 368 维 Actor，旧判别器的归一化统计也与新数据不匹配，不能直接续训。原全图 623 维 Actor 仍与本版不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
 
@@ -64,6 +66,8 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
 
 检查 `[A1 PASS] G1 AMP teacher policy=368, front_rays=272`、动作库计数、`Train/amp_updates`、D 两类输出和有限损失。20 轮产生 `model_20.pt` 及同目录的 `params/agent.yaml`、`params/env.yaml`。此权重仅供链路测试。将下面的目录名换成实际值。原加载器使用正则前缀匹配，因此对默认只含字母、数字和下划线的目录与模型名加结束锚点。自定义名称含正则特殊字符时需转义。
 
+默认启动应打印 `[AMP] RSI probability=0.5, style coefficient=0.003`。汇总多轮 `Train/AMP/rsi_count` 除以 `Train/AMP/reset_count`，应接近 0.5。单轮无重置时 `Train/AMP/rsi_fraction` 记 0。对比 `Step/AMP/style_weighted` 和 `Step/AMP/task_reward`，并检查早期摔倒频率。参考帧和首条速度指令独立采样，可能出现跑步起始帧接站立指令。
+
 ```bash
 SMOKE_RUN="$ROOT/<实际冒烟目录名>"
 CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
@@ -88,14 +92,17 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_amp_obs368_scale1_walkandrun/`。原纯 PPO 仍使用原 ID 和原实验目录。
+首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_RSI_amp_obs368_scale1_walkandrun/`。原纯 PPO 仍使用原 ID 和原实验目录。
 
 对照实验分别在上述命令末尾选择一组参数，保持种子和并行数相同。
 
-- 关闭抬脚奖励，保留 WalkandRun 和 AMP 风格项，追加 `--run_name no_clearance env.rewards.foot_clearance_reward.weight=0.0`。
-- 关闭风格项，保留全部 15 项环境奖励，追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器。
+- 只增加风格系数，追加 `--run_name style003_only env.rsi_probability=0.0`。
+- 只引入 RSI，追加 `--run_name rsi_only agent.algorithm.discriminator_reward_coef=0.002`。
+- 恢复上一版训练设置，追加 `--run_name prev_clearance env.rsi_probability=0.0 agent.algorithm.discriminator_reward_coef=0.002`。
+- 关闭抬脚奖励，追加 `--run_name no_clearance env.rewards.foot_clearance_reward.weight=0.0`。
+- 保留全部 15 项环境奖励，关闭风格项和 RSI，追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。该模式跳过动作库和判别器。
 
-上一版仅用 WalkandRun 的权重与本版网络兼容。若从该权重续训，记录切换奖励的轮次。独立比较新增奖励的效果时，建议两组都从头训练。
+上一版仅用 WalkandRun 的权重与本版网络兼容。续训使用当前启动参数，若中途引入 RSI 或调整风格系数，记录切换轮次。独立比较效果时，建议各组都从头训练。
 
 同阶段恢复时指定实际运行和模型，保持同一动作库。旧 368 维固定时限试跑若切到 CmdV3 会警告并按迭代号估算起点，需单列为分段实验。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
 

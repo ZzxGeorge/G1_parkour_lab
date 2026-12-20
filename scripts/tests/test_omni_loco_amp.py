@@ -20,9 +20,12 @@ sys.path.insert(0, str(ROOT / "source/instinct_rl"))
 
 from instinct_rl.algorithms import OmniLocoAmpPPO, PPO
 from instinct_rl.algorithms.heterogeneous_dagger import TeacherAdapter, TeacherSpec
-from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, G1_JOINT_ORDER, validate_front_scan
+from instinct_rl.amp_features import (
+    AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, G1_JOINT_ORDER, validate_front_scan,
+)
 from scripts.instinct_rl.eval_amp_loco import check_teacher
 from scripts.tests.test_amp_commands import make_term
+from scripts.tests.test_amp_rsi import AmpReferenceReset, ResetScene
 
 # These optional imports are unused in this test (no logger, no checkpoint surgery).
 with patch.dict(sys.modules, {"tensorboardX": SimpleNamespace(SummaryWriter=None),
@@ -33,7 +36,7 @@ POLICY = {name: (width,) for name, width in AMP_POLICY_TERMS}
 MOTIONS = os.environ.get("AMP_MOTION_DIR") or str(ROOT / DEFAULT_MOTION_PATH)
 
 
-def config(coef=0.002, steps=2, ppo_only=False):
+def config(coef=DEFAULT_STYLE_COEF, steps=2, ppo_only=False):
     algorithm = dict(class_name="PPO", num_learning_epochs=5, num_mini_batches=4,
                      learning_rate=0.001, optimizer_class_name="AdamW", use_clipped_value_loss=True,
                      entropy_coef=0.008, schedule="adaptive", gamma=0.99, lam=0.95, desired_kl=0.01)
@@ -94,10 +97,13 @@ class CommandFixture(VectorFixture):
     def __init__(self, size=32):
         super().__init__(size)
         self.term = make_term(size)
-        self.unwrapped = SimpleNamespace(command_manager=SimpleNamespace(get_term=lambda _: self.term))
+        self.scene = ResetScene(size)
+        self.unwrapped = SimpleNamespace(command_manager=SimpleNamespace(get_term=lambda _: self.term),
+                                         amp_rsi=AmpReferenceReset(0.5))
 
     def reset(self):
         self.term.reset()
+        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(self.num_envs))
         return self.get_observations()
 
     def get_observations(self):
@@ -109,6 +115,7 @@ class CommandFixture(VectorFixture):
     def step(self, action):
         self.term._env.common_step_counter += 1
         self.term.reset(torch.arange(2))  # same two auto-resets as VectorFixture
+        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(2))
         self.term.compute(.02)
         return super().step(action)
 
@@ -131,7 +138,7 @@ class AmpTests(unittest.TestCase):
         self.addCleanup(self.stack.close)
         self.stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
 
-    def runner(self, coef=0.002):
+    def runner(self, coef=DEFAULT_STYLE_COEF):
         fake = SimpleNamespace(audit={"command_weights": {"forward": 0.5}},
                                pairs=torch.randn(16, 134), sample=lambda n: torch.randn(n, 134),
                                command_weights=lambda cmd: (cmd[:, 0] > 0).float() * 0.5)
@@ -230,7 +237,7 @@ class AmpTests(unittest.TestCase):
         task, info = rollout(runner)
         expected = task.clone()
         expected[1] += 0.99 * alg.storage.values[-1, 1]
-        expected[3:] += 0.002 * 0.5 * torch.log(torch.tensor(2.0))
+        expected[3:] += 0.003 * 0.5 * torch.log(torch.tensor(2.0))
         torch.testing.assert_close(alg.storage.rewards[-1], expected)
         self.assertTrue(torch.equal(alg.eligible, torch.tensor([[False] * 3 + [True] * 5] * 2)))
         self.assertEqual(info["step"]["discriminator_reward"][:3].count_nonzero(), 0)
@@ -283,6 +290,7 @@ class AmpTests(unittest.TestCase):
     def test_command_clock_survives_periodic_save_and_zero_style(self):
         cfg = config(coef=0, steps=24)
         runner = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
+        self.assertIsNone(runner.env.unwrapped.amp_rsi.motions)
         # A periodic save may be labelled before the iteration counter advances.
         runner.env.term._env.common_step_counter = 19 * 24
         runner.current_learning_iteration = 19
@@ -329,12 +337,16 @@ class AmpTests(unittest.TestCase):
         env = CommandFixture()
         runner = OnPolicyRunner(env, copy.deepcopy(cfg))
         alg = runner.alg
+        self.assertIs(env.unwrapped.amp_rsi.motions, alg.motions)
+        self.assertGreater(env.unwrapped.amp_rsi.selected, 0)
         d0 = next(alg.discriminator.parameters()).detach().clone()
         a0 = next(alg.actor_critic.actor.parameters()).detach().clone()
         for iteration in range(iterations):
             _, infos = rollout(runner)
             losses, stats = alg.update(iteration)
             self.assertEqual(stats["Commands/steps"], (iteration + 1) * 24)
+            self.assertEqual(stats["AMP/reset_count"], 2 * 24 + (32 if iteration == 0 else 0))
+            self.assertTrue(0 < stats["AMP/rsi_fraction"] < 1)
             self.assertTrue(all(torch.isfinite(v).all() for v in (*losses.values(), *stats.values())))
             self.assertEqual(stats["amp_updates"], 4)
             self.assertTrue(all(torch.isfinite(p.grad).all() for p in alg.discriminator.parameters()))
