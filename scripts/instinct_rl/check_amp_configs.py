@@ -31,6 +31,7 @@ def check_configs():
     import instinctlab.tasks  # noqa: F401
     from instinctlab.tasks.locomotion.config.g1 import omni_loco_amp_env_cfg as independent
     from instinctlab.tasks.locomotion.mdp.amp_commands import AmpVelocityCommand, AmpVelocityCommandCfg
+    from instinctlab.tasks.locomotion.mdp.rewards import foot_clearance_reward
 
     check = TestCase()
 
@@ -91,6 +92,17 @@ def check_configs():
             check.assertIs(entry, independent.G1OmniLocoAmpEnv)
             check.assertIs(type(env), independent.G1OmniLocoAmpPlayEnvCfg if play else independent.G1OmniLocoAmpEnvCfg)
             check.assertIs(type(env.rewards), independent.G1OmniLocoAmpRewardsCfg)
+            term = env.rewards.foot_clearance_reward
+            check.assertIs(term.func, foot_clearance_reward)
+            check.assertEqual(term.weight, 0.5)
+            check.assertTrue(env.scene.contact_forces.track_air_time)
+            check.assertEqual(term.params["command_name"], "base_velocity")
+            check.assertEqual(tuple(term.params[k] for k in ("target_height", "std", "tanh_mult")), (0.08, 0.05, 2.0))
+            for key, entity in (("asset_cfg", "robot"), ("sensor_cfg", "contact_forces")):
+                feet = term.params[key]
+                check.assertEqual(feet.name, entity)
+                check.assertTrue(feet.preserve_order)
+                check.assertEqual(tuple(feet.body_names), ("left_ankle_roll_link", "right_ankle_roll_link"))
             # The two routes share Isaac Lab and robot assets, never the original environment classes.
             configs = (
                 env, env.scene, env.actions, env.commands, env.observations, env.observations.policy,

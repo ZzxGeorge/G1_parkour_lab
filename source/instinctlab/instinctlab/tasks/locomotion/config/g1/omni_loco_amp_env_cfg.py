@@ -22,12 +22,13 @@ from isaaclab.utils.assets import ISAAC_NUCLEUS_DIR
 from isaaclab.utils.noise import AdditiveUniformNoiseCfg as Unoise
 
 import instinctlab.envs.mdp as instinct_mdp
+import instinctlab.tasks.locomotion.mdp as locomotion_mdp
 from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS as POLICY_TERMS
 from instinct_rl.amp_features import G1_JOINT_ORDER, robot_frame, validate_front_scan
 from instinctlab.assets.unitree_g1 import G1_29DOF_REV10_PELVIS_CFG, beyondmimic_g1_29dof_actuators
 from instinctlab.envs import InstinctRlEnv
 from instinctlab.monitors import MonitorTermCfg
-from instinctlab.tasks.locomotion.mdp import LocoTrackingMonitorTerm, amp_rewards
+from instinctlab.tasks.locomotion.mdp import amp_rewards
 from instinctlab.tasks.locomotion.mdp.amp_commands import COMMAND_RANGES, AmpVelocityCommand, AmpVelocityCommandCfg
 
 
@@ -182,6 +183,13 @@ class G1OmniLocoAmpRewardsCfg:
     joint_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
     action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.01)
     joint_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-10.0)
+    # Relative ankle height during single support. Flight and double support
+    # earn nothing; the speed factor also suppresses a stationary raised foot.
+    foot_clearance_reward = RewTerm(
+        func=locomotion_mdp.foot_clearance_reward, weight=0.5,
+        params={"asset_cfg": _feet("robot"), "sensor_cfg": _feet("contact_forces"),
+                "command_name": "base_velocity", "target_height": 0.08, "std": 0.05, "tanh_mult": 2.0},
+    )
     foot_slip = RewTerm(
         func=amp_rewards.foot_slip, weight=-0.25,
         params={"asset_cfg": _feet("robot"), "sensor_cfg": _feet("contact_forces"),
@@ -254,7 +262,7 @@ class AmpEventsCfg:
 
 @configclass
 class AmpMonitorsCfg:
-    tracking = MonitorTermCfg(func=LocoTrackingMonitorTerm)
+    tracking = MonitorTermCfg(func=locomotion_mdp.LocoTrackingMonitorTerm)
 
 
 @configclass
@@ -278,7 +286,7 @@ class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.scene.contact_forces.update_period = self.sim.dt
-        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3"
+        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance"
 
 
 @configclass

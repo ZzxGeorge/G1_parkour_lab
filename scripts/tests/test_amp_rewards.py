@@ -19,6 +19,15 @@ spec = importlib.util.spec_from_file_location("amp_rewards", LOCO / "mdp/amp_rew
 rewards = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(rewards)
 
+# Load the shared locomotion function without starting Isaac Sim. Its contact
+# timers and rigid-body data are provided by the vector fixtures below.
+with patch.dict(sys.modules, {
+    "isaaclab.managers": SimpleNamespace(SceneEntityCfg=lambda name: SimpleNamespace(name=name)),
+    "isaaclab.sensors": SimpleNamespace(ContactSensor=object),
+    "isaaclab.utils.math": SimpleNamespace(quat_apply_inverse=None, yaw_quat=None),
+}):
+    foot_clearance_reward = runpy.run_path(str(LOCO / "mdp/rewards.py"))["foot_clearance_reward"]
+
 
 class Scene(dict):
     pass
@@ -84,6 +93,39 @@ class AmpRewardTests(unittest.TestCase):
         self.data.applied_torque[1, :2] = torch.tensor([2., -3.])
         self.data.joint_vel[1, :2] = torch.tensor([2., 1.])
         torch.testing.assert_close(rewards.joint_power(self.env), torch.tensor([0., 5., 0., 0.]))
+
+    def clearance(self, contact, air):
+        # Left/right correspond to different indices in the two buffers.
+        timers = self.env.scene.sensors[self.sensor.name].data
+        timers.current_contact_time = torch.zeros(4, 3)
+        timers.current_air_time = torch.zeros(4, 3)
+        timers.current_contact_time[:, self.sensor.body_ids] = torch.tensor(contact, dtype=torch.float32)
+        timers.current_air_time[:, self.sensor.body_ids] = torch.tensor(air, dtype=torch.float32)
+        self.data.body_pos_w = self.data.body_link_pos_w
+        self.data.body_lin_vel_w = self.data.body_link_lin_vel_w
+        return foot_clearance_reward(self.env, self.feet, self.sensor, "base_velocity",
+                                     target_height=.08, std=.05, tanh_mult=2.)
+
+    def test_clearance_needs_movement_single_support_and_a_swing_foot(self):
+        self.cmd[1:, 0] = 1.
+        self.data.body_link_pos_w[:, 2, 2] = .08
+        self.data.body_link_lin_vel_w[:, 2, 0] = 1.
+        # Stand command, double support, flight, uninitialized swing timer.
+        actual = self.clearance([[1, 0], [1, 1], [0, 0], [1, 0]], [[0, 1], [0, 0], [1, 1], [0, 0]])
+        torch.testing.assert_close(actual, torch.zeros(4))
+
+    def test_clearance_is_relative_and_symmetric_with_no_reward_for_a_static_lift(self):
+        self.cmd[:] = torch.tensor([[1., 0., 0.], [0., 0., -1.], [0., .4, 0.], [-.4, 0., 0.]])
+        self.data.body_link_pos_w[:, :, 2] = .4  # Common height offset.
+        self.data.body_link_pos_w[:, 2, 2] += torch.tensor([.08, 0., .13, .08])
+        self.data.body_link_pos_w[1, 0, 2] += .08
+        self.data.body_link_lin_vel_w[:, :, 0] = .2  # Common horizontal drift.
+        self.data.body_link_lin_vel_w[0, 2, 0] += .5
+        self.data.body_link_lin_vel_w[1, 0, 1] = -.5
+        self.data.body_link_lin_vel_w[2, 2, 1] = .5
+        self.data.body_link_lin_vel_w[3, 2, 2] = 1.  # Vertical motion alone.
+        actual = self.clearance([[1, 0], [0, 1], [1, 0], [1, 0]], [[0, 1], [1, 0], [0, 1], [0, 1]])
+        torch.testing.assert_close(actual, math.tanh(1.) * torch.tensor([1., 1., math.exp(-1.), 0.]))
 
     def test_slip_requires_contact_and_motion_and_uses_sole_point(self):
         self.cmd[1:, 2] = 1.

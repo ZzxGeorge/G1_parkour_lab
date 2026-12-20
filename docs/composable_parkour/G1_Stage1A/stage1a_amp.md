@@ -7,7 +7,9 @@
 | Baseline | `Instinct-Unified-OmniLoco-G1-v0` | `Instinct-Unified-OmniLoco-G1-Play-v0` | `g1_unified_omni_loco` |
 | Composable Parkour | `Instinct-Unified-OmniLoco-AMP-G1-v0` | `Instinct-Unified-OmniLoco-AMP-G1-Play-v0` | `g1_unified_omni_loco_amp` |
 
-AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 14 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
+AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 15 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
+
+新增的 `foot_clearance_reward` 权重为 0.5。单脚支撑时，摆动脚相对支撑脚水平移动、两踝高度差接近 8 cm 可得分。无移动指令、双脚着地或双脚腾空时为零。查看 TensorBoard 的 `Episode_Reward/foot_clearance_reward/sum`，同时回放确认左右脚交替落地。该项不强制交替。
 
 **仅用 WalkandRun 的实验从头训练。** 保留此前约 8,000 轮混合库权重供回放和评测。即使同为 368 维 Actor，旧判别器的归一化统计也与新数据不匹配，不能直接续训。原全图 623 维 Actor 仍与本版不兼容。续训、回放和评测时明确指定匹配的运行目录与 checkpoint。
 
@@ -86,7 +88,14 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_amp_obs368_scale1_walkandrun/`。零风格消融时另开一次新训练，在命令末尾追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器，保留 AMP 环境自己的 14 项任务奖励。这一消融用于比较同一奖励下有无风格约束的影响。原纯 PPO 仍使用原 ID 和原实验目录。
+首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_amp_obs368_scale1_walkandrun/`。原纯 PPO 仍使用原 ID 和原实验目录。
+
+对照实验分别在上述命令末尾选择一组参数，保持种子和并行数相同。
+
+- 关闭抬脚奖励，保留 WalkandRun 和 AMP 风格项，追加 `--run_name no_clearance env.rewards.foot_clearance_reward.weight=0.0`。
+- 关闭风格项，保留全部 15 项环境奖励，追加 `--run_name amp_zero agent.algorithm.discriminator_reward_coef=0.0`。此时跳过动作库和判别器。
+
+上一版仅用 WalkandRun 的权重与本版网络兼容。若从该权重续训，记录切换奖励的轮次。独立比较新增奖励的效果时，建议两组都从头训练。
 
 同阶段恢复时指定实际运行和模型，保持同一动作库。旧 368 维固定时限试跑若切到 CmdV3 会警告并按迭代号估算起点，需单列为分段实验。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
 
