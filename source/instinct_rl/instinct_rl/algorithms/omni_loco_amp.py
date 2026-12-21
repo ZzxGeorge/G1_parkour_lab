@@ -85,7 +85,7 @@ class OmniLocoAmpPPO(PPO):
         from instinct_rl.amp_motion import load_amp_motions
 
         self.motion_dir = training_motion_path(self.motion_dir)
-        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device, walkandrun_only=True)
+        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device, training=True)
         if self._rsi is not None:
             self._rsi.motions = self.motions
         summary = {k: v for k, v in self.motions.audit.items() if k not in ("probabilities", "command_weights")}
@@ -223,7 +223,7 @@ class OmniLocoAmpPPO(PPO):
                 raise ValueError("AMP runner checkpoint is missing policy or critic normalization statistics.")
             saved = state_dict.get("amp_motion_stats")
             if saved is None or not torch.allclose(saved.to(self.device), self._motion_stats, atol=1e-5):
-                raise ValueError("AMP motion statistics changed. Start a fresh WalkandRun run without --resume.")
+                raise ValueError("AMP motion statistics changed. Start a fresh PHP + WalkandRun run without --resume.")
             self.discriminator.load_state_dict(state_dict["discriminator"])
             state_dict = dict(state_dict, optimizer_state_dict=state_dict["amp_optimizer_state_dict"])
             self.replay.size = self.replay.cursor = 0

@@ -23,17 +23,19 @@ def main():
     args = parser.parse_args()
     try:
         path = args.path or training_motion_path(os.environ.get("AMP_MOTION_DIR") or ROOT / DEFAULT_MOTION_PATH)
-        audit = load_amp_motions(path, G1_JOINT_ORDER, walkandrun_only=args.path is None).audit
+        audit = load_amp_motions(path, G1_JOINT_ORDER, training=args.path is None).audit
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     audit["sampling_note"] = ("probabilities and command_weights describe legacy BCE sampling only. "
-                              "LSGAN preloads continuous phases from equally weighted WalkandRun clips.")
+                              "LSGAN preloads continuous phases from equally weighted PHP and WalkandRun clips.")
     if args.json:
         print(json.dumps(audit, indent=2))
         return
     print(f"Clips by format {audit['formats']}, by source Hz {audit['source_fps']}")
     print(f"{audit['clips']} clips at {FPS} Hz, {audit['frames']} frames, "
           f"{audit['pairs']} within-clip pairs, {audit['duration_s']:.2f} s of intervals")
+    if "php_clipped_frames" in audit:
+        print(f"PHP joint positions projected to G1 limits in {audit['php_clipped_frames']} frames before FK.")
     print("Yaw-frame estimates over 0.82 s. Run means speed >= 1.5 m/s. Sustained means >= 0.4 s.")
     print(audit["sampling_note"])
     print(f"{'stratum':<15}{'pairs':>8}{'seconds':>10}{'sustained':>12}{'BCE %':>10}{'BCE gate':>10}")

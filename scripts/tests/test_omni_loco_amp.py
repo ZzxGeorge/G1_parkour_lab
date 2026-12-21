@@ -159,20 +159,21 @@ class AmpTests(unittest.TestCase):
         torch.testing.assert_close(replay.data.flatten().sort().values, torch.arange(7., 12.))
         self.assertTrue((replay.sample(50) >= 7).all())
 
-    def test_legacy_root_selects_only_walkandrun_and_blocks_php_overrides(self):
+    def test_legacy_walkandrun_path_loads_both_sources_and_checks_resume(self):
         root = ROOT / "data/amp_locomotion"
         cfg = config()
-        cfg["algorithm"]["motion_dir"] = str(root)
+        cfg["algorithm"]["motion_dir"] = str(root / "WalkandRun")
         alg = OnPolicyRunner(VectorFixture(), copy.deepcopy(cfg)).alg
-        self.assertEqual(Path(alg.motion_dir), root / "WalkandRun")
-        self.assertEqual(alg.motions.audit["formats"], {"walkandrun": 17})
-        from instinct_rl.amp_motion import load_amp_motions
-
-        reference = load_amp_motions(root / "WalkandRun")
-        torch.testing.assert_close(alg.motions.pairs, reference.pairs, rtol=0, atol=0)
-        for override in (str(root / "php"), f"{root}/php;{root}/WalkandRun"):
+        self.assertEqual(Path(alg.motion_dir), root)
+        self.assertEqual(alg.motions.audit["formats"], {"php": 100, "walkandrun": 17})
+        old_frames = alg.motions.disc_pairs[70942:].reshape(-1, DISC_FRAME_DIM)
+        old_stats = torch.stack(torch.std_mean(old_frames, dim=0, unbiased=False))
+        with self.assertRaisesRegex(ValueError, "motion statistics changed"):
+            alg.load_state_dict(dict(alg.state_dict(), amp_motion_stats=old_stats))
+        for override, error in ((str(root / "php"), "Incomplete AMP bundle"),
+                                (f"{root}/php;{root}/WalkandRun", "one bundle root")):
             cfg["algorithm"]["motion_dir"] = override
-            with self.subTest(path=override), self.assertRaisesRegex(ValueError, "single WalkandRun"):
+            with self.subTest(path=override), self.assertRaisesRegex(ValueError, error):
                 OnPolicyRunner(VectorFixture(), copy.deepcopy(cfg))
 
         # The old BCE objective and separate optimizer cannot resume as joint LSGAN.
@@ -350,6 +351,7 @@ class AmpTests(unittest.TestCase):
         runner = OnPolicyRunner(env, copy.deepcopy(cfg))
         alg = runner.alg
         self.assertIs(env.unwrapped.amp_rsi.motions, alg.motions)
+        self.assertEqual(alg.motions.audit["formats"], {"php": 100, "walkandrun": 17})
         self.assertGreater(env.unwrapped.amp_rsi.selected, 0)
         d0 = next(alg.discriminator.parameters()).detach().clone()
         a0 = next(alg.actor_critic.actor.parameters()).detach().clone()

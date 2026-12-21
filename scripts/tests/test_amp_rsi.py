@@ -53,15 +53,15 @@ class ReferenceResetTests(unittest.TestCase):
     def setUpClass(cls):
         torch.set_num_threads(1)
         cls.path = ROOT / amp_motion.DEFAULT_MOTION_PATH
-        cls.library = amp_motion.load_amp_motions(cls.path, walkandrun_only=True)
+        cls.library = amp_motion.load_amp_motions(cls.path, training=True)
 
-    def test_all_reset_heights_against_recorded_feet_and_unmodified_experts(self):
+    def test_walkandrun_reset_heights_against_recorded_feet_and_unmodified_experts(self):
         lib = self.library
         # Independent of the loader's FK, using ankle poses from the original NPZs.
         centers = np.array([[-.05, .025, -.03], [-.05, -.025, -.03],
                             [.12, .03, -.03], [.12, -.03, -.03]])
         expected, gaps = [], []
-        for file in amp_motion._motion_files(self.path):
+        for file in amp_motion._motion_files(self.path / "WalkandRun"):
             with np.load(file) as data:
                 pos, q = data["body_pos_w"][:-1], data["body_quat_w"][:-1]
                 w, x, y, z = q[:, [6, 12]].transpose(2, 0, 1)
@@ -72,8 +72,30 @@ class ReferenceResetTests(unittest.TestCase):
         gaps = np.concatenate(gaps)
         self.assertLess(gaps.min(), 0)
         self.assertGreater(gaps.max(), .02)
-        np.testing.assert_allclose(lib.reset_poses[:, 0].numpy(), np.concatenate(expected), atol=3e-6)
-        torch.testing.assert_close(lib.pairs, amp_motion.load_amp_motions(self.path).pairs, atol=0, rtol=0)
+        np.testing.assert_allclose(lib.reset_poses[70942:, 0].numpy(), np.concatenate(expected), atol=3e-6)
+        torch.testing.assert_close(lib.pairs[70942:], amp_motion.load_amp_motions(self.path / "WalkandRun").pairs,
+                                   atol=0, rtol=0)
+
+    def test_php_projection_precedes_velocity_and_reset_geometry(self):
+        lib = self.library
+        names = amp_motion.G1_JOINT_ORDER
+        lo, hi = amp_motion._joint_limits(names)
+        start = 0
+        for file in amp_motion._motion_files(self.path / "php"):
+            with np.load(file) as data:
+                raw = data["joint_pos"]
+                order = [7 + data["joint_names"].tolist().index(name) for name in names]
+            q = np.clip(raw[:, order], lo, hi)
+            qd = np.gradient(q, axis=0) * 50
+            stop = start + len(q) - 1
+            expected = np.column_stack((q, qd)).astype("float32")
+            np.testing.assert_array_equal(lib.pairs[start:stop, 9:67].numpy(), expected[:-1])
+            np.testing.assert_array_equal(lib.pairs[start:stop, 76:].numpy(), expected[1:])
+            lift = lib.reset_poses[start:stop, 0].numpy() - raw[:-1, 2]
+            self.assertGreaterEqual(lift.min(), -1e-6)
+            self.assertLess(lift.max(), .06)
+            start = stop
+        self.assertEqual(start, 70942)
 
     def test_bundled_reference_states_fit_rev10_hard_limits(self):
         urdf = amp_motion._rev10_urdf()
@@ -89,7 +111,7 @@ class ReferenceResetTests(unittest.TestCase):
         original = scene.root.clone()
         reset = AmpReferenceReset(1.)
         reset.motions = self.library
-        ids, rows = torch.tensor([4, 1]), torch.tensor([0, 7399])
+        ids, rows = torch.tensor([4, 1]), torch.tensor([0, len(self.library.pairs) - 1])
         with patch.object(torch, "randint", return_value=rows):
             reset.apply(scene, ids)
         torch.testing.assert_close(scene.root[[0, 2, 3]], original[[0, 2, 3]])

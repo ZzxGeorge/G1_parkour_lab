@@ -7,16 +7,16 @@ import torch
 
 
 MOTION_BUNDLE_PATH = "data/amp_locomotion"
-DEFAULT_MOTION_PATH = f"{MOTION_BUNDLE_PATH}/WalkandRun"
+DEFAULT_MOTION_PATH = MOTION_BUNDLE_PATH
 DEFAULT_STYLE_COEF = 0.3  # Before interpolation with the per-step task reward.
 DEFAULT_TASK_LERP = 0.7
 
 
 def training_motion_path(path):
-    """Older launch commands set AMP_MOTION_DIR to the parent of both sources."""
+    """Upgrade the previous WalkandRun-only launch path to its bundle root."""
     folder = Path(str(path).strip()).expanduser()
-    if folder.name.casefold() == Path(MOTION_BUNDLE_PATH).name:
-        folder = folder / "WalkandRun"
+    if folder.name.casefold() == "walkandrun" and ";" not in str(path):
+        folder = folder.parent
     return folder.as_posix()
 
 

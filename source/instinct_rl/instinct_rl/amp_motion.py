@@ -58,6 +58,12 @@ def _rev10_urdf():
     return ET.parse(urdf)
 
 
+def _joint_limits(joint_names):
+    """Return Rev10 hard position limits in the caller's joint order."""
+    limits = [_rev10_urdf().find(f"joint[@name='{name}']/limit") for name in joint_names]
+    return np.array([[float(limit.get(key)) for limit in limits] for key in ("lower", "upper")])
+
+
 @lru_cache(maxsize=1)
 def _walkandrun_skeleton():
     # WalkandRun omits names. Its MuJoCo traversal matches the revolute
@@ -299,13 +305,13 @@ class AmpMotionLibrary:
     def preload_expert(self, count):
         """Sample raw discriminator pairs at continuous phases within individual clips."""
         if self.disc_pairs is None:
-            raise RuntimeError("Expert preloading requires the WalkandRun training library")
+            raise RuntimeError("Expert preloading requires the AMP training library")
         if not isinstance(count, int) or count <= 0:
             raise ValueError("Expert preload count must be a positive integer")
         out = self.disc_pairs.new_empty((count, 2, DISC_FRAME_DIM))
         # Bound the temporary GPU gather even for a large preload cache.
         for batch in out.split(32768):
-            # WalkandRun has no MotionWeight, so every clip has equal probability.
+            # Each of the 100 PHP and 17 WalkandRun clips has equal probability.
             clip = torch.randint(len(self._clip_steps), (len(batch),), device=out.device)
             steps = self._clip_steps[clip]
             # TienKung samples max(0, U * duration - control_dt - frame_dt)
@@ -327,7 +333,7 @@ class AmpMotionLibrary:
     def sample_reset(self, count):
         """Uniform random recorded phases, independent of expert preloading."""
         if self.reset_poses is None:
-            raise RuntimeError("RSI requires the WalkandRun training library")
+            raise RuntimeError("RSI requires the AMP training library")
         ids = torch.randint(len(self.pairs), (count,), device=self.pairs.device)
         return self.reset_poses[ids], self.pairs[ids, :FRAME_DIM]
 
@@ -347,22 +353,24 @@ class AmpMotionLibrary:
         return torch.where(torch.isfinite(command).all(dim=1), weight, 0.)
 
 
-def _motion_files(path):
+def _motion_files(path, *, require_bundle=False):
     bundle = (Path(__file__).resolve().parents[3] / MOTION_BUNDLE_PATH).resolve()
+    if require_bundle and ";" in str(path):
+        raise ValueError("AMP training expects one bundle root containing php/ and WalkandRun/")
     seen = set()
     for entry in str(path).split(";"):
         if not entry.strip():
             raise ValueError("Empty AMP motion path")
         folder = Path(entry.strip()).expanduser().resolve()
-        if folder.is_file():
-            files = [folder]
-        elif folder == bundle:
-            # Explicit offline comparisons can still inspect the complete archive.
+        if require_bundle or folder == bundle or ((folder / "php").is_dir() and (folder / "WalkandRun").is_dir()):
+            # Apply the same completeness check to relocated training bundles.
             php = sorted((folder / "php").glob("*_motion.npz"))
             walk = sorted((folder / "WalkandRun").glob("*.npz"))
             if (len(php), len(walk)) != (100, 17):
                 raise ValueError(f"Incomplete AMP bundle at {folder}: expected 100 PHP and 17 WalkandRun clips.")
             files = php + walk
+        elif folder.is_file():
+            files = [folder]
         elif folder.is_dir():
             files = sorted(p for p in folder.glob("*.npz")
                            if folder.name.casefold() == "walkandrun"
@@ -383,22 +391,29 @@ def _motion_files(path):
             yield file
 
 
-def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu", *, walkandrun_only=False):
-    """Training checks the NPZ format too. Offline audits may explicitly compare other sources."""
-    if walkandrun_only and (";" in str(path) or Path(path).name.casefold() != "walkandrun"):
-        raise ValueError(f"AMP training requires a single WalkandRun directory. Set AMP_MOTION_DIR={DEFAULT_MOTION_PATH}")
+def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu", *, training=False):
+    """Build training tensors from both sources, or audit raw motions without projecting them."""
     if len(joint_names) != 29 or set(joint_names) != set(G1_JOINT_ORDER):
         raise ValueError("Expected a unique permutation of G1 joint names")
     pairs, speeds, labels, sustained, reset_poses, disc_pairs = [], [], [], [], [], []
     formats, rates = Counter(), Counter()
-    for file in _motion_files(path):
+    if training:
+        low, high = _joint_limits(joint_names)
+        php_clipped_frames = 0
+    for file in _motion_files(path, require_bundle=training):
         try:
             kind, fps, pos, quat, joints = _read_clip(file, joint_names)
-            if walkandrun_only and kind != "walkandrun":
-                raise ValueError(f"Expected WalkandRun data for AMP training, found {kind}")
+            if training and kind != file.parent.name.casefold():
+                raise ValueError(f"Expected {file.parent.name} data for AMP training, found {kind}")
             pos, quat, joints = _resample(fps, pos, quat, joints)
+            if training and kind == "php":
+                # Some PHP ankle poses exceed Rev10 limits. Project only the in-memory
+                # reference before differentiating and computing both RSI and D geometry.
+                projected = np.clip(joints, low, high)
+                php_clipped_frames += int(np.any(projected != joints, axis=1).sum())
+                joints = projected
             pairs.append(_pairs(pos, quat, joints))
-            if walkandrun_only:
+            if training:
                 poses, points = _training_geometry(pos, quat, joints, joint_names)
                 reset_poses.append(poses)
                 # Reuse the exact q and qdot used by RSI. Pair within a clip
@@ -422,6 +437,8 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
         "duration_s": len(data) / FPS, "formats": dict(formats), "source_fps": dict(rates),
         "histograms": _histograms(np.concatenate(speeds)),
     }
+    if training:
+        audit["php_clipped_frames"] = php_clipped_frames
     poses = data.new_tensor(np.concatenate(reset_poses)) if reset_poses else None
     expert = torch.cat(disc_pairs).to(device) if disc_pairs else None
     return AmpMotionLibrary(data, np.concatenate(labels), np.concatenate(sustained), audit,

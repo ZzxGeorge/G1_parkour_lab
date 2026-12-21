@@ -45,4 +45,4 @@ class G1OmniLocoAmpRunnerCfg(G1OmniLocoAmpPlayRunnerCfg):
 
     def __post_init__(self):
         self.algorithm.motion_dir = training_motion_path(os.environ.get("AMP_MOTION_DIR") or self.algorithm.motion_dir)
-        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_walkandrun_lsgan"
+        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_php100_walk17_lsgan"

@@ -51,18 +51,30 @@ class AmpMotionTests(unittest.TestCase):
         for path, row in zip(paths, rows, strict=True):
             self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), row["sha256"], path.name)
 
-    def test_active_experts_are_only_walkandrun(self):
+    def test_mixed_training_bundle_and_unmodified_walkandrun(self):
         root = ROOT / amp_motion.DEFAULT_MOTION_PATH
-        self.assertEqual(root, ROOT / "data/amp_locomotion/WalkandRun")
-        library = load_amp_motions(root, walkandrun_only=True)
-        self.assertEqual(library.audit["formats"], {"walkandrun": 17})
-        self.assertEqual(library.audit["frames"], 7417)
-        self.assertEqual(library.pairs.shape, (7400, 134))
+        self.assertEqual(root, ROOT / "data/amp_locomotion")
+        library = load_amp_motions(root, training=True)
+        self.assertEqual(library.audit["formats"], {"php": 100, "walkandrun": 17})
+        self.assertEqual(library.audit["php_clipped_frames"], 2606)
+        self.assertEqual(library.audit["frames"], 78459)
+        self.assertEqual(library.pairs.shape, (78342, 134))
         self.assertTrue(torch.isfinite(library.pairs).all())
         self.assertEqual(library.audit["command_weights"]["forward"], 1.)
-        self.assertEqual(library.audit["command_weights"]["pivot_left"], 0.)
         self.assertEqual(DISC_FRAME_DIM, 70)
-        self.assertEqual(library.disc_pairs.shape, (7400, 140))
+        self.assertEqual(library.disc_pairs.shape, (78342, 140))
+        self.assertTrue(torch.isfinite(library.disc_pairs).all())
+        self.assertEqual(library._clip_starts[100].item(), 70942)
+        torch.testing.assert_close(library.disc_pairs.view(-1, 2, 70)[:, :, :58],
+                                   library.pairs.view(-1, 2, 67)[:, :, 9:], atol=0, rtol=0)
+        # Select the first and last clip of each source. The continuous preload
+        # must start inside the chosen clip, including across the source boundary.
+        index = torch.tensor([0, 99, 100, 116])
+        with patch.object(torch, "randint", return_value=index) as draw, \
+                patch.object(torch, "rand", return_value=torch.zeros(4)):
+            sample = library.preload_expert(4)
+        self.assertEqual(draw.call_args.args[0], 117)
+        torch.testing.assert_close(sample[:, :70], library.disc_pairs[library._clip_starts[index], :70])
         # Compare offline FK against policy features computed directly from the
         # recorded rigid-body poses and velocities, including both clip edges.
         self.assertEqual(ENDPOINT_BODIES, ("left_wrist_yaw_link", "right_wrist_yaw_link",
@@ -74,7 +86,7 @@ class AmpMotionTests(unittest.TestCase):
         names = amp_motion._walkandrun_skeleton()[0]
         order = [names.index(name) for name in G1_JOINT_ORDER]
         expected = []
-        for file in amp_motion._motion_files(root):
+        for file in amp_motion._motion_files(root / "WalkandRun"):
             with np.load(file) as data:
                 pos, quat = torch.from_numpy(data["body_pos_w"]), torch.from_numpy(data["body_quat_w"])
                 robot = SimpleNamespace(
@@ -85,20 +97,21 @@ class AmpMotionTests(unittest.TestCase):
                 )
                 frames = disc_frame(robot, [22, 29, 6, 12])
                 expected.append(torch.cat((frames[:-1], frames[1:]), dim=1))
-        torch.testing.assert_close(library.disc_pairs, torch.cat(expected), atol=4e-6, rtol=1e-6)
+        torch.testing.assert_close(library.disc_pairs[70942:], torch.cat(expected), atol=4e-6, rtol=1e-6)
 
     def test_preload_continuous_time_equal_clips_and_no_boundary_leakage(self):
         folder = self.path / "WalkandRun"
         folder.mkdir()
-        files = amp_motion._motion_files(ROOT / amp_motion.DEFAULT_MOTION_PATH)
+        files = amp_motion._motion_files(ROOT / amp_motion.DEFAULT_MOTION_PATH / "WalkandRun")
         for index, n in enumerate((2, 7)):
             with np.load(next(files)) as data:
                 np.savez(folder / f"{index}.npz", fps=50, joint_pos=data["joint_pos"][:n],
                          body_pos_w=data["body_pos_w"][:n], body_quat_w=data["body_quat_w"][:n])
-        library = load_amp_motions(folder, walkandrun_only=True)
+        with patch.object(amp_motion, "_motion_files", return_value=sorted(folder.glob("*.npz"))):
+            library = load_amp_motions(self.path, training=True)
         with self.assertRaisesRegex(ValueError, "positive integer"):
             library.preload_expert(0)
-        with self.assertRaisesRegex(RuntimeError, "WalkandRun"):
+        with self.assertRaisesRegex(RuntimeError, "training library"):
             load_amp_motions(folder).preload_expert(1)
         # Two-frame clip has one possible pair. For the seven-frame clip,
         # u=.5 samples at .02 and .04 s, or indices 7/6 and 14/6.
@@ -122,8 +135,11 @@ class AmpMotionTests(unittest.TestCase):
         folder.mkdir()
         php = ROOT / amp_motion.MOTION_BUNDLE_PATH / "php/cfg0003_motion.npz"
         (folder / "walk.npz").write_bytes(php.read_bytes())
-        with self.assertRaisesRegex(ValueError, "found php"):
-            load_amp_motions(folder, walkandrun_only=True)
+        with self.assertRaisesRegex(ValueError, "100 PHP and 17 WalkandRun"):
+            load_amp_motions(self.path, training=True)
+        with patch.object(amp_motion, "_motion_files", return_value=[folder / "walk.npz"]):
+            with self.assertRaisesRegex(ValueError, "found php"):
+                load_amp_motions(self.path, training=True)
 
     def test_php_reordered_left_right_and_robot_frame_match(self):
         # Positive roll, world +Y motion. Gravitational projection and

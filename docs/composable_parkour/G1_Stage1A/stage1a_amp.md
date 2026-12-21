@@ -9,17 +9,17 @@
 
 AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 25 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
 
-训练默认对每个重置的环境独立以 50% 概率执行参考状态初始化（RSI）。从 WalkandRun 均匀抽取动作帧，恢复全身姿态和速度，保留随机水平位置与偏航扰动。其余环境沿用原随机重置。训练按 TienKung-Lab 的行走配置使用最小二乘判别器（LSGAN）。单步奖励为 0.7 × 任务奖励 + 0.09 × 有界风格分数。Play 和评测沿用原来的初始状态分布，均不读取动作库。
+训练默认对每个重置的环境独立以 50% 概率执行参考状态初始化（RSI）。从 PHP 和 WalkandRun 合并后的有效起始帧中均匀抽取，恢复全身姿态和速度，保留随机水平位置与偏航扰动。其余环境沿用原随机重置。训练按 TienKung-Lab 的行走配置使用最小二乘判别器（LSGAN）。单步奖励为 0.7 × 任务奖励 + 0.09 × 有界风格分数。Play 和评测沿用原来的初始状态分布，均不读取动作库。
 
 当前奖励以天工的 24 项非周期行走奖励为基础，加上原有抬脚奖励。没有步态时钟或相位输入。G1 分别约束躯干和骨盆，直行和站立时允许横向踝距在 15–25 cm 内自由变化，侧移和明显转向时解除这项限制。静止指令下的膝关节奖励目标约为 0.281 rad。初始化、关节动作零点和运动中的膝关节自由度保持不变。具体权重和适配依据见[开发报告第 6 节](stage1a_amp_report.md#6-amp-独立行走奖励)。
 
 `foot_clearance_reward` 权重保持 0.5。单脚支撑时，摆动脚相对支撑脚水平移动、两踝高度差接近 8 cm 可得分。无移动指令、双脚着地或双脚腾空时为零。查看 TensorBoard 的 `Episode_Reward/foot_clearance_reward/sum`，同时回放确认左右脚交替落地。该项不强制交替。
 
-**本轮奖励对照建议从头训练。** 同结构的旧 LSGAN 权重可以回放。续训加载器不会校验任务奖励版本，使用旧权重续训会切换优化目标。 新判别器输入为 140 维，使用在线统计和联合 Adam。旧版 BCE 权重只能用相同 368 维 Actor 的 Play 和评测入口加载，不能直接续训。旧全图 623 维 Actor 与本版不兼容。恢复时明确指定本版运行目录与 checkpoint。
+**本轮混合数据训练请从头启动。** 仅用 WalkandRun 训练的旧 LSGAN 权重可以回放，动作统计已变化，不能直接续训。判别器输入为 140 维，使用在线统计和联合 Adam。旧版 BCE 权重只能用相同 368 维 Actor 的 Play 和评测入口加载，不能直接续训。旧全图 623 维 Actor 与本版不兼容。恢复时明确指定本版运行目录与 checkpoint。
 
 ## 1. 训练机与数据
 
-下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。Git 归档了 117 条动作，当前只训练其中 17 条，权重仍由每台训练机独立保管。
+下面的 Bash 命令从 Linux 仓库根目录执行。先检查 `git status -sb`，确认在 `main` 且本地工作区可以更新，再执行快进拉取。Git 归档的 117 条动作全部参与训练，权重仍由每台训练机独立保管。
 
 ```bash
 conda activate isaaclab
@@ -36,15 +36,15 @@ python scripts/instinct_rl/check_amp_configs.py --headless
 
 ### 随仓库拉取的动作
 
-训练和默认审计只读取 [WalkandRun](../../../data/amp_locomotion/README.md)。检查启动输出 `formats` 只有 `{'walkandrun': 17}`，共 7,417 帧、7,400 对、148 秒。无需额外下载。
+训练和默认审计读取[完整动作库](../../../data/amp_locomotion/README.md)。检查启动输出 `formats` 为 `{'php': 100, 'walkandrun': 17}`，共 78,459 帧、78,342 对、1,566.84 秒。判别器为每条动作分配相同概率，PHP 占约 85.47%。RSI 在命中时等概率选取有效起始帧，PHP 占约 90.55%。
 
 ```bash
-MOTIONS="$PWD/data/amp_locomotion/WalkandRun"
+MOTIONS="$PWD/data/amp_locomotion"
 AMP_MOTION_DIR="$MOTIONS" python scripts/tools/audit_amp_motions.py
 AMP_MOTION_DIR="$MOTIONS" python -B -m unittest discover -s scripts/tests
 ```
 
-未设置 `AMP_MOTION_DIR` 时使用仓库内的 WalkandRun。旧命令指定 `data/amp_locomotion` 时会自动进入其 `WalkandRun` 子目录。训练拒绝 PHP、分号拼接的多路径及目录中格式不符的文件。审计工具显式传 `--path data/amp_locomotion` 可复核历史混合库。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
+未设置 `AMP_MOTION_DIR` 时默认读取 `data/amp_locomotion`。旧启动命令指定 `WalkandRun` 时自动使用父目录。训练检查两个子目录的文件数量和格式，拒绝缺失来源或分号多路径。PHP 的 2,606 帧超限踝角在内存中按 Rev10 硬限位处理，再计算关节速度与末端位置。显式 `--path` 可单独审计原始文件。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
 
 ### CmdV3 指令课程
 
@@ -94,7 +94,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI_amp_obs368_scale1_walkandrun_lsgan/`。原纯 PPO 仍使用原 ID 和原实验目录。
+首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI_amp_obs368_scale1_php100_walk17_lsgan/`。原纯 PPO 仍使用原 ID 和原实验目录。
 
 对照实验分别在上述命令末尾选择一组参数，保持种子和并行数相同。
 
@@ -108,7 +108,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
 
 仅改变系数无法复现旧版 BCE 实验。对照时使用同一套 Play 评测指令、相同的随机种子和并行数，单独记录早期摔倒率、稳态速度误差与支撑腿膝角。
 
-恢复时指定相同版本的 LSGAN 运行和模型，核对目录中的 `TK24` 和 `params/env.yaml`，保持奖励、动作库及判别器结构一致。联合优化器、在线统计和指令课程会恢复，策略回放池重新积累。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
+恢复时指定相同版本的 LSGAN 运行和模型，核对目录中的 `TK24`、`php100_walk17` 和 `params/env.yaml`，保持奖励、动作库及判别器结构一致。联合优化器、在线统计和指令课程会恢复，策略回放池重新积累。以下示例追加 1000 轮，写入新目录。若训练机重开终端，先重新设置上面的路径和任务变量。
 
 ```bash
 AMP_RUN="$ROOT/<实际正式训练目录名>"
