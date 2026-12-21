@@ -62,7 +62,7 @@ class AmpCommandTests(unittest.TestCase):
         group, cmd = term.group, term.vel_command_b
         self.assertEqual(cmd.shape, (100000, 3))
         actual = group.bincount() / len(group)
-        torch.testing.assert_close(actual, torch.tensor([.15, .30, .15, .15, .25]), atol=.005, rtol=0)
+        torch.testing.assert_close(actual, torch.tensor([.15, .20, .15, .10, .20, .10, .05, .05]), atol=.005, rtol=0)
         self.assertTrue(torch.equal(group == 0, term.is_standing_env))
         self.assertTrue(torch.equal(group == 0, (cmd == 0).all(1)))
         self.assertFalse(term.is_heading_env.any())
@@ -76,6 +76,12 @@ class AmpCommandTests(unittest.TestCase):
         self.assertTrue((pivot[:, :2] == 0).all())
         self.assertTrue((pivot[:, 2].abs() >= .35).all())
         self.assertTrue((pivot[:, 2].min() < -1.49) and (pivot[:, 2].max() > 1.49))
+        for name, axis, sign in (("backward", 0, -1), ("side_left", 1, 1), ("side_right", 1, -1)):
+            selected = cmd[group == commands.GROUPS.index(name)]
+            self.assertTrue((selected[:, [1 - axis, 2]] == 0).all())
+            magnitude = sign * selected[:, axis]
+            self.assertTrue(((magnitude >= .15) & (magnitude <= .5)).all())
+            self.assertAlmostEqual((magnitude == .5).float().mean().item(), .25, delta=.02)
         for values, lo, hi in ((cmd[group == 3], [-.3, -.3, -.5], [.5, .3, .5]),
                                (cmd[group == 4], [-.5, -.5, -1.5], [1.5, .5, 1.5])):
             self.assertTrue(((values >= torch.tensor(lo)) & (values <= torch.tensor(hi))).all())
@@ -129,6 +135,11 @@ class AmpCommandTests(unittest.TestCase):
         self.assertEqual(stats["Commands/reset_count"] + stats["Commands/timed_count"], 0)
         for name in ("stand", "pivot", "forward_0.5", "vx_gt_1"):
             self.assertEqual(stats["Commands/sent/" + name], .25)
+        term.group.fill_(4)
+        term.record_sent(torch.tensor([[-.5, 0., 0.], [0., .3, 0.], [0., -.4, 0.], [.2, .3, 0.]]).repeat(8, 1))
+        stats = term.rollout_stats()
+        for name in ("backward", "side_left", "side_right", "mixed"):
+            self.assertEqual(stats["Commands/sent/" + name], .25)
         self.assertEqual(term.rollout_stats(), {})
 
     def test_resume_restores_progress_before_first_observation(self):
@@ -138,7 +149,9 @@ class AmpCommandTests(unittest.TestCase):
         state = term.curriculum_state_dict()
         fresh = make_term(1024, total_steps=480)
         fresh.reset()
+        first = fresh.vel_command_b.clone()
         fresh.load_curriculum_state_dict(state)
+        torch.testing.assert_close(first, fresh.vel_command_b)
         self.assertEqual(fresh.progress, .5)
         self.assertTrue(((fresh.time_left >= 3.5) & (fresh.time_left <= 7.5)).all())
         fresh._env.common_step_counter += 24

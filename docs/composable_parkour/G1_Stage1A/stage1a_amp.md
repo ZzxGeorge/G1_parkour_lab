@@ -9,13 +9,13 @@
 
 AMP 训练与回放均使用独立的 `G1OmniLocoAmpEnv` 和 25 项行走奖励。当前版本保留原 `torso_link` 挂点、躯干航向和高度基准，只扫描前方 0～1.5 m、左右各 0.8 m，包含中线。步距 0.1 m，扫描点数为 16 × 17 = 272。Actor 输入为 272 维高程和 96 维指令与本体，输出 29 维动作。
 
-训练默认对每个重置的环境独立以 50% 概率执行参考状态初始化（RSI）。从 PHP 和 WalkandRun 合并后的有效起始帧中均匀抽取，恢复全身姿态和速度，保留随机水平位置与偏航扰动。其余环境沿用原随机重置。训练按 TienKung-Lab 的行走配置使用最小二乘判别器（LSGAN）。单步奖励为 0.7 × 任务奖励 + 0.09 × 有界风格分数。Play 和评测沿用原来的初始状态分布，均不读取动作库。
+训练默认对每个重置的环境独立以 50% 概率执行参考状态初始化（RSI）。命中 RSI 后，纯后退、纯左移、纯右移指令会分别匹配同方向的持续动作帧，其他指令仍在混合库中按帧均匀抽样。恢复全身姿态和速度，保留随机水平位置与偏航扰动。其余环境沿用原随机重置。训练按 TienKung-Lab 的行走配置使用最小二乘判别器（LSGAN）。单步奖励为 0.7 × 任务奖励 + 0.09 × 有界风格分数。Play 和评测沿用原来的初始状态分布，均不读取动作库。
 
 当前奖励以天工的 24 项非周期行走奖励为基础，加上原有抬脚奖励。没有步态时钟或相位输入。G1 分别约束躯干和骨盆，直行和站立时允许横向踝距在 15–25 cm 内自由变化，侧移和明显转向时解除这项限制。静止指令下的膝关节奖励目标约为 0.281 rad。初始化、关节动作零点和运动中的膝关节自由度保持不变。具体权重和适配依据见[开发报告第 6 节](stage1a_amp_report.md#6-amp-独立行走奖励)。
 
 `foot_clearance_reward` 权重保持 0.5。单脚支撑时，摆动脚相对支撑脚水平移动、两踝高度差接近 8 cm 可得分。无移动指令、双脚着地或双脚腾空时为零。查看 TensorBoard 的 `Episode_Reward/foot_clearance_reward/sum`，同时回放确认左右脚交替落地。该项不强制交替。
 
-**本轮混合数据训练请从头启动。** 仅用 WalkandRun 训练的旧 LSGAN 权重可以回放，动作统计已变化，不能直接续训。判别器输入为 140 维，使用在线统计和联合 Adam。旧版 BCE 权重只能用相同 368 维 Actor 的 Play 和评测入口加载，不能直接续训。旧全图 623 维 Actor 与本版不兼容。恢复时明确指定本版运行目录与 checkpoint。
+**已使用 117 条混合库和 TK24 奖励的 CmdV3 训练可以续训到 CmdV4。** 恢复课程进度后按新分布抽样，保留新场景中已匹配的首条指令和 RSI 姿态。 仅用 WalkandRun 训练的旧 LSGAN 权重可以回放，动作统计已变化，不能直接续训。判别器输入为 140 维，使用在线统计和联合 Adam。旧版 BCE 权重只能用相同 368 维 Actor 的 Play 和评测入口加载，不能直接续训。旧全图 623 维 Actor 与本版不兼容。恢复时明确指定本版运行目录与 checkpoint。
 
 ## 1. 训练机与数据
 
@@ -36,7 +36,7 @@ python scripts/instinct_rl/check_amp_configs.py --headless
 
 ### 随仓库拉取的动作
 
-训练和默认审计读取[完整动作库](../../../data/amp_locomotion/README.md)。检查启动输出 `formats` 为 `{'php': 100, 'walkandrun': 17}`，共 78,459 帧、78,342 对、1,566.84 秒。判别器为每条动作分配相同概率，PHP 占约 85.47%。RSI 在命中时等概率选取有效起始帧，PHP 占约 90.55%。
+训练和默认审计读取[完整动作库](../../../data/amp_locomotion/README.md)。检查启动输出 `formats` 为 `{'php': 100, 'walkandrun': 17}`，共 78,459 帧、78,342 对、1,566.84 秒。判别器为每条动作分配相同概率，PHP 占约 85.47%。`rsi_candidates` 应显示后退 1,245 帧、左移 487 帧、右移 484 帧。这三组候选来自 WalkandRun。其余约 80% 的 RSI 从完整库均匀抽取，因而 PHP 在全部 RSI 中预计占约 72.44%。
 
 ```bash
 MOTIONS="$PWD/data/amp_locomotion"
@@ -46,9 +46,10 @@ AMP_MOTION_DIR="$MOTIONS" python -B -m unittest discover -s scripts/tests
 
 未设置 `AMP_MOTION_DIR` 时默认读取 `data/amp_locomotion`。旧启动命令指定 `WalkandRun` 时自动使用父目录。训练检查两个子目录的文件数量和格式，拒绝缺失来源或分号多路径。PHP 的 2,606 帧超限踝角在内存中按 Rev10 硬限位处理，再计算关节速度与末端位置。显式 `--path` 可单独审计原始文件。原始 PHP 资源和授权说明见[资产文档](../../assets.md)。
 
-### CmdV3 指令课程
+### CmdV4 指令课程
 
-- 机体系前进范围 −0.5～1.5 m/s，横移 ±0.5 m/s，偏航 ±1.5 rad/s。每次换令仅抽一个类别，站立、纯前进、原地转向、低速微调、全向混合依次为 15%、30%、15%、15%、25%。
+- 机体系纵向范围 −0.5～1.5 m/s，横移 ±0.5 m/s，偏航 ±1.5 rad/s。重置和到期换令都按八类抽样。站立 15%、纯前进 20%、原地转向 15%、低速微调 10%、全向混合 20%、纯后退 10%、纯左移 5%、纯右移 5%。
+- 三类新增指令只设置一个平移轴，偏航为零。速度幅值有 75% 在 0.15～0.50 m/s 内均匀抽取，25% 取评测点 0.50 m/s。仅重置时执行 RSI，定时换令保留当前机器人状态。
 - 计划总长为每个环境 492,000 个控制步，即 20,500 轮 × 24 步。换令时限从 5～10 s 线性过渡到 2～5 s。可在训练命令末尾用 `env.commands.base_velocity.curriculum_steps=492000` 指定基准。单次 `--max_iterations` 只控制运行轮数。续训保持相同基准。
 - 查看 `Train/Commands/steps`、`progress`、`hold_min_s`、`hold_max_s`。同前缀下 `reset_count` 和 `timed_count` 分别统计重置及定时换令。`reset/*` 与 `timed/*` 是各类计数，`sent/*` 按实际控制步统计。短窗口的换令次数与指令持续时间不同，类别占比应汇总多轮计数再计算。
 
@@ -68,7 +69,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
 
 检查 `[A1 PASS] G1 AMP teacher policy=368, front_rays=272`、动作库计数、`Train/amp_updates`、D 两类输出和有限损失。20 轮产生 `model_20.pt` 及同目录的 `params/agent.yaml`、`params/env.yaml`。此权重仅供链路测试。将下面的目录名换成实际值。原加载器使用正则前缀匹配，因此对默认只含字母、数字和下划线的目录与模型名加结束锚点。自定义名称含正则特殊字符时需转义。
 
-默认启动应打印 `[AMP] LSGAN RSI=0.5, style coefficient=0.3, task lerp=0.7`。有效策略帧对进入回放池后，`Train/amp_updates` 每轮为 20，`Train/AMP/replay_size` 上限为 100,000。对比 `Step/AMP/task_weighted` 与 `Step/AMP/style_weighted`，二者之和应等于 `Step/AMP/mixed_reward`。训练入口原生的任务奖励日志不含风格项。汇总多轮 `Train/AMP/rsi_count` 除以 `Train/AMP/reset_count` 应接近 0.5。特别检查初始摔倒率以及侧移、转向指令的跟踪误差。
+默认启动应打印 `[AMP] LSGAN RSI=0.5, style coefficient=0.3, task lerp=0.7`。有效策略帧对进入回放池后，`Train/amp_updates` 每轮为 20，`Train/AMP/replay_size` 上限为 100,000。对比 `Step/AMP/task_weighted` 与 `Step/AMP/style_weighted`，二者之和应等于 `Step/AMP/mixed_reward`。训练入口原生的任务奖励日志不含风格项。汇总多轮 `Train/AMP/rsi_count` 除以 `Train/AMP/reset_count` 应接近 0.5。同前缀下分别汇总 `rsi_backward_count`、`rsi_side_left_count`、`rsi_side_right_count`，各除以汇总的 `rsi_count`。按动作帧标签计，预期约为 11.29%、5.52%、5.51%，含均匀采样时抽中的帧。结合 `Train/Commands/sent/` 下的 `backward`、`side_left`、`side_right` 观察实际指令占比，并比较各方向跟踪误差及早期摔倒率。
 
 ```bash
 SMOKE_RUN="$ROOT/<实际冒烟目录名>"
@@ -94,7 +95,7 @@ CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
   --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 ```
 
-首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI_amp_obs368_scale1_php100_walk17_lsgan/`。原纯 PPO 仍使用原 ID 和原实验目录。
+首次训练不传 `--resume` 或 `--init_checkpoint`。每轮 24 步，保存间隔 500 轮，并在退出循环时保存最终权重。新运行默认位于 `$ROOT/<时间戳>_G1OmniLocoAMP_TK24_Front_CmdV4_Clearance_RSI_amp_obs368_scale1_php100_walk17_lsgan/`。原纯 PPO 仍使用原 ID 和原实验目录。
 
 对照实验分别在上述命令末尾选择一组参数，保持种子和并行数相同。
 

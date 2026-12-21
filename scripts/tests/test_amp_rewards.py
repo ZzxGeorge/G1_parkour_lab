@@ -145,6 +145,7 @@ class AmpRewardTests(unittest.TestCase):
         env = cfg.G1OmniLocoAmpEnv()
         env.num_envs, env.device, env.scene = 4, "cpu", self.env.scene
         env.cfg = SimpleNamespace(rsi_probability=.5)
+        env.command_manager = self.env.command_manager
         env._validate_teacher_contract = lambda: None
         env.load_managers()
         env.common_step_counter = 1

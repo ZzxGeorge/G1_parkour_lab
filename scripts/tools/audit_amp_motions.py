@@ -36,6 +36,8 @@ def main():
           f"{audit['pairs']} within-clip pairs, {audit['duration_s']:.2f} s of intervals")
     if "php_clipped_frames" in audit:
         print(f"PHP joint positions projected to G1 limits in {audit['php_clipped_frames']} frames before FK.")
+    if "rsi_candidates" in audit:
+        print(f"Directional RSI candidates: {audit['rsi_candidates']}")
     print("Yaw-frame estimates over 0.82 s. Run means speed >= 1.5 m/s. Sustained means >= 0.4 s.")
     print(audit["sampling_note"])
     print(f"{'stratum':<15}{'pairs':>8}{'seconds':>10}{'sustained':>12}{'BCE %':>10}{'BCE gate':>10}")

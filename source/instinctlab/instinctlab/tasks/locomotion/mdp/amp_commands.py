@@ -7,7 +7,8 @@ from isaaclab.envs.mdp import UniformVelocityCommand, UniformVelocityCommandCfg
 from isaaclab.utils import configclass
 
 
-GROUPS = ("stand", "forward", "pivot", "adjust", "mixed")
+GROUPS = ("stand", "forward", "pivot", "adjust", "mixed", "backward", "side_left", "side_right")
+GROUP_PROBABILITIES = (0.15, 0.20, 0.15, 0.10, 0.20, 0.10, 0.05, 0.05)
 COMMAND_RANGES = ((-0.5, 1.5), (-0.5, 0.5), (-1.5, 1.5))
 ADJUST_RANGES = ((-0.3, 0.5), (-0.3, 0.3), (-0.5, 0.5))
 FORWARD_TARGETS = (0.5, 0.8, 1.0)
@@ -93,8 +94,14 @@ class AmpVelocityCommand(UniformVelocityCommand):
                             0.11 + (self.cfg.ranges.lin_vel_x[1] - 0.11) * u[:, 1])
         # The AMP motion strata treat |yaw| >= 0.35 as a turn even at zero translation.
         yaw = (0.35 + (self.cfg.ranges.ang_vel_z[1] - 0.35) * u[:, 3]) * torch.where(u[:, 4] < 0.5, -1., 1.)
-        cmd.masked_fill_((standing | forward | pivot)[:, None], 0.0)
+        # Dedicated translation draws do not spend any probability on diagonals.
+        # A quarter hit the ±0.5 m/s evaluation speeds exactly.
+        backward, left, right = group == 5, group == 6, group == 7
+        magnitude = torch.where(u[:, 4] < .25, .5, .15 + .35 * u[:, 1])
+        cmd.masked_fill_((standing | forward | pivot | backward | left | right)[:, None], 0.0)
         cmd[:, 0] = torch.where(forward, speed, cmd[:, 0])
+        cmd[:, 0] = torch.where(backward, -magnitude, cmd[:, 0])
+        cmd[:, 1] = torch.where(left, magnitude, torch.where(right, -magnitude, cmd[:, 1]))
         cmd[:, 2] = torch.where(pivot, yaw, cmd[:, 2])
         self.vel_command_b[env_ids] = cmd
 
@@ -127,12 +134,17 @@ class AmpVelocityCommand(UniformVelocityCommand):
                 stats[f"{cause}/{name}"] = (mask & (groups == index)).sum().float()
         x, y, yaw = commands.unbind(-1)
         still = (x == 0) & (y == 0)
-        straight = (x > 0) & (y == 0) & (yaw == 0)
+        longitudinal = (y == 0) & (yaw == 0)
+        lateral = (x == 0) & (yaw == 0)
+        straight = longitudinal & (x > 0)
         stats["sent/stand"] = (still & (yaw == 0)).float().mean()
         stats["sent/pivot"] = (still & (yaw != 0)).float().mean()
         stats["sent/forward"] = straight.float().mean()
+        stats["sent/backward"] = (longitudinal & (x < 0)).float().mean()
+        stats["sent/side_left"] = (lateral & (y > 0)).float().mean()
+        stats["sent/side_right"] = (lateral & (y < 0)).float().mean()
         for index in (3, 4):
-            stats["sent/" + GROUPS[index]] = ((groups == index) & ~still & ~straight).float().mean()
+            stats["sent/" + GROUPS[index]] = ((groups == index) & ~(still | longitudinal | lateral)).float().mean()
         stats["sent/vx_gt_1"] = (x > 1.0).float().mean()
         for point in FORWARD_TARGETS:
             stats[f"sent/forward_{point}"] = (straight & (x == point)).float().mean()
@@ -154,9 +166,9 @@ class AmpVelocityCommand(UniformVelocityCommand):
             raise ValueError("Invalid AMP command curriculum position.")
         self._offset = state["steps"] - self._env.common_step_counter
         self._sent.clear()
-        # Runner constructed and reset the fresh scene before loading the file.
-        # Redraw at the restored progress before learn() obtains its first obs.
-        self.reset(self._ids)
+        # The fresh scene already has an RSI pose matched to its first command.
+        # Only the hold time depends on progress. Preserve the pose/command pair.
+        self.time_left.uniform_(*self.hold_range)
         print(f"[AMP commands] restored step {self.completed_steps}/{self.cfg.curriculum_steps}, "
               f"hold={self.hold_range} s")
 
@@ -164,7 +176,7 @@ class AmpVelocityCommand(UniformVelocityCommand):
 @configclass
 class AmpVelocityCommandCfg(UniformVelocityCommandCfg):
     class_type: type = AmpVelocityCommand
-    group_probabilities: tuple[float, ...] = (0.15, 0.30, 0.15, 0.15, 0.25)
+    group_probabilities: tuple[float, ...] = GROUP_PROBABILITIES
     resampling_time_range: tuple[float, float] = (5.0, 10.0)
     final_resampling_time_range: tuple[float, float] = (2.0, 5.0)
     # Per-environment control steps. A short smoke run or --resume segment

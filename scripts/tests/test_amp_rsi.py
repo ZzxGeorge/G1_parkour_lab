@@ -105,6 +105,80 @@ class ReferenceResetTests(unittest.TestCase):
         q, qd = self.library.pairs[:, 9:38], self.library.pairs[:, 38:67]
         self.assertTrue(((q >= low) & (q <= high) & (qd.abs() <= speed)).all())
 
+    def test_directional_resets_keep_sign_after_random_yaw_and_partial_reset(self):
+        torch.manual_seed(4)
+        n = 3072
+        scene = ResetScene(n * 2)
+        ids = torch.randperm(2 * n)[:n]
+        command = torch.zeros(2 * n, 3)
+        command[ids] = torch.tensor([[-.5, 0., 0.], [0., .3, 0.], [0., -.2, 0.]]).repeat(n // 3, 1)
+        half = torch.rand(2 * n) * torch.pi
+        scene.root[:, 3], scene.root[:, 6] = half.cos(), half.sin()
+        reset = AmpReferenceReset(1.)
+        reset.motions = self.library
+        reset.apply(scene, ids, command)
+        self.assertEqual(scene.joints.any(-1).sum(), n)
+        # Independently undo the final pelvis heading using the simulated root
+        # state. The primary component must have the requested sign and axis.
+        w, x, y, z = scene.root[ids, 3:7].T
+        yaw = torch.atan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z))
+        vx, vy = scene.root[ids, 7:9].T
+        dx = yaw.cos() * vx + yaw.sin() * vy
+        dy = yaw.cos() * vy - yaw.sin() * vx
+        self.assertTrue((-dx[::3] > dy[::3].abs()).all())
+        self.assertTrue((dy[1::3] > dx[1::3].abs()).all())
+        self.assertTrue((-dy[2::3] > dx[2::3].abs()).all())
+        stats = reset.rollout_stats()
+        cleared = reset.rollout_stats()
+        for name in ("backward", "side_left", "side_right"):
+            self.assertEqual(stats[f"AMP/rsi_{name}_count"], n // 3)
+            self.assertEqual(cleared[f"AMP/rsi_{name}_count"], 0)
+
+    def test_other_commands_still_draw_uniform_frames_and_expert_pool_is_intact(self):
+        command = torch.tensor([[0., 0., 0.], [.8, 0., 0.], [0., 0., -.5],
+                                [.5, .3, 0.], [-.3, 0., .4], [0., -.5, -.4]])
+        torch.manual_seed(23)
+        baseline = self.library.sample_reset(len(command))
+        torch.manual_seed(23)
+        conditioned = self.library.sample_reset(len(command), command)
+        torch.testing.assert_close(conditioned, baseline, atol=0, rtol=0)
+        torch.manual_seed(24)
+        expert = self.library.preload_expert(64)
+        self.library.sample_reset(3, torch.tensor([[-.5, 0., 0.], [0., .3, 0.], [0., -.2, 0.]]))
+        torch.manual_seed(24)
+        torch.testing.assert_close(self.library.preload_expert(64), expert, atol=0, rtol=0)
+
+    def test_missing_direction_falls_back_to_uniform_without_affecting_other_pools(self):
+        lib = self.library
+        command = torch.tensor([[-.5, 0., 0.], [0., .3, 0.], [0., -.2, 0.]]).repeat(128, 1)
+        torch.manual_seed(25)
+        baseline = lib.sample_reset(len(command))
+        torch.manual_seed(25)
+        backward, left, right = lib._reset_pools
+        with patch.object(lib, "_reset_pools", [backward, left[:0], right]):
+            pose, frame, counts = lib.sample_reset(len(command), command, return_directions=True)
+        torch.testing.assert_close(pose[1::3], baseline[0][1::3], atol=0, rtol=0)
+        torch.testing.assert_close(frame[1::3], baseline[1][1::3], atol=0, rtol=0)
+        self.assertGreaterEqual(counts["backward"], 128)
+        self.assertGreaterEqual(counts["side_right"], 128)
+
+    def test_command_mix_increases_actual_directional_rsi_shares(self):
+        from scripts.tests.test_amp_commands import make_term
+
+        torch.manual_seed(42)
+        n = 40000
+        term = make_term(n)
+        term.reset()
+        reset = AmpReferenceReset(.5)
+        reset.motions = self.library
+        reset.apply(ResetScene(n), torch.arange(n), term.vel_command_b)
+        stats = reset.rollout_stats()
+        self.assertAlmostEqual(stats["AMP/rsi_fraction"].item(), .5, delta=.015)
+        for name, dedicated in (("backward", .10), ("side_left", .05), ("side_right", .05)):
+            uniform = self.library.audit["strata"][name] / len(self.library.pairs)
+            actual = stats[f"AMP/rsi_{name}_count"] / stats["AMP/rsi_count"]
+            self.assertAlmostEqual(actual.item(), dedicated + .8 * uniform, delta=.01)
+
     def test_partial_reset_preserves_xy_rotates_pose_and_both_velocities(self):
         scene = ResetScene(5)
         scene.root[:, 3] = scene.root[:, 6] = 2 ** -.5  # base reset yaw +90 degrees

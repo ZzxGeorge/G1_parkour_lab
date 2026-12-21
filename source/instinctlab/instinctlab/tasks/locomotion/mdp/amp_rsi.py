@@ -13,8 +13,9 @@ class AmpReferenceReset:
         self.probability = probability
         self.motions = None
         self.total = self.selected = 0
+        self.direction_counts = {}
 
-    def apply(self, scene, env_ids):
+    def apply(self, scene, env_ids, command=None):
         # The vector wrapper probes the environment once before the runner
         # loads motions. The runner then resets again before the first action.
         if self.motions is None or not self.probability or not len(env_ids):
@@ -27,7 +28,12 @@ class AmpReferenceReset:
         if not len(ids):
             return
 
-        pose, frame = self.motions.sample_reset(len(ids))
+        # The command manager has already reset these environments. Index the
+        # full buffer only after the independent RSI coin flip for each reset.
+        requested = None if command is None else command[ids].to(self.motions.pairs.device)
+        pose, frame, counts = self.motions.sample_reset(len(ids), requested, return_directions=True)
+        for name, value in counts.items():
+            self.direction_counts[name] = self.direction_counts.get(name, 0) + value
         pose, frame = pose.to(ids.device), frame.to(ids.device)
         lin_b, ang_b, _, q, qd = frame.split((3, 3, 3, 29, 29), dim=-1)
         # reset_base has already drawn a world XY and a pure yaw. Rotate
@@ -45,5 +51,10 @@ class AmpReferenceReset:
         # Count reset events, not control steps or the discarded wrapper reset.
         stats = {"AMP/rsi_count": self.selected, "AMP/reset_count": self.total,
                  "AMP/rsi_fraction": self.selected / max(self.total, 1)}
+        result = {k: self.motions.pairs.new_tensor(v) for k, v in stats.items()}
+        for name in ("backward", "side_left", "side_right"):
+            count = self.direction_counts.get(name)
+            result[f"AMP/rsi_{name}_count"] = count.float() if count is not None else self.motions.pairs.new_zeros(())
         self.total = self.selected = 0
-        return {k: self.motions.pairs.new_tensor(v) for k, v in stats.items()}
+        self.direction_counts.clear()
+        return result

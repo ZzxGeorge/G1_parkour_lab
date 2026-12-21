@@ -69,7 +69,7 @@ def check_configs():
         if amp:
             check.assertEqual(cmd.final_resampling_time_range, (2.0, 5.0))
             check.assertEqual(cmd.curriculum_steps, 20500 * 24)
-            check.assertEqual(cmd.group_probabilities, (0.15, 0.30, 0.15, 0.15, 0.25))
+            check.assertEqual(cmd.group_probabilities, (0.15, 0.20, 0.15, 0.10, 0.20, 0.10, 0.05, 0.05))
 
     def check_scan(scan, front_only):
         check.assertEqual(scan.prim_path, "{ENV_REGEX_NS}/Robot/torso_link")

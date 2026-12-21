@@ -105,7 +105,7 @@ class CommandFixture(VectorFixture):
 
     def reset(self):
         self.term.reset()
-        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(self.num_envs))
+        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(self.num_envs), self.term.vel_command_b)
         return self.get_observations()
 
     def get_observations(self):
@@ -117,7 +117,7 @@ class CommandFixture(VectorFixture):
     def step(self, action):
         self.term._env.common_step_counter += 1
         self.term.reset(torch.arange(2))  # same two auto-resets as VectorFixture
-        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(2))
+        self.unwrapped.amp_rsi.apply(self.scene, torch.arange(2), self.term.vel_command_b)
         self.term.compute(.02)
         return super().step(action)
 
@@ -315,7 +315,9 @@ class AmpTests(unittest.TestCase):
             path = Path(tmp) / "model_19.pt"
             runner.save(path)
             resumed = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
+            first_command = resumed.env.term.vel_command_b.clone()
             resumed.load(path)
+            torch.testing.assert_close(resumed.env.term.vel_command_b, first_command)
             self.assertEqual(resumed.env.term.completed_steps, 480)
             for iteration in (20, 21):
                 rollout(resumed)
@@ -400,7 +402,9 @@ class AmpTests(unittest.TestCase):
                 torch.testing.assert_close(teacher.normalizer(obs), runner.normalizers["policy"](obs))
                 torch.testing.assert_close(teacher.act(obs), predicted)
             resumed = OnPolicyRunner(CommandFixture(), copy.deepcopy(cfg))
+            first = resumed.env.term.vel_command_b.clone()
             resumed.load(path)
+            torch.testing.assert_close(resumed.env.term.vel_command_b, first)
             self.assertEqual(resumed.env.term.completed_steps, iterations * 24)
             self.assertEqual(resumed.current_learning_iteration, iterations)
             restored, saved = resumed.alg.state_dict(), alg.state_dict()

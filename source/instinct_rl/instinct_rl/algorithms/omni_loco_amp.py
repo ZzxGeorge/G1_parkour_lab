@@ -234,7 +234,7 @@ class OmniLocoAmpPPO(PPO):
                 # Legacy v2 checkpoints did not record control steps. Only for
                 # that explicit change of protocol, estimate from the run label.
                 iteration = state_dict["iter"]
-                warnings.warn(f"Switching legacy AMP run to v3 commands at iteration {iteration}. "
+                warnings.warn(f"Switching legacy AMP run to the current command curriculum at iteration {iteration}. "
                               "Estimating progress from iteration and rollout length.")
                 schedule = dict(self._commands.curriculum_state_dict(), steps=iteration * self._rollout_steps)
             self._commands.load_curriculum_state_dict(schedule)

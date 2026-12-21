@@ -16,7 +16,7 @@ import torch
 
 from .amp_features import (
     DEFAULT_MOTION_PATH, DISC_FRAME_DIM, ENDPOINT_BODIES, FRAME_DIM, G1_JOINT_ORDER, MOTION_BUNDLE_PATH,
-    PALM_OFFSETS, amp_frame,
+    PALM_OFFSETS, _rotate, amp_frame,
 )
 
 
@@ -220,7 +220,7 @@ def _training_geometry(pos, quat, joints, joint_names):
 
 
 def _speeds(pos, quat):
-    """For coverage only, smooth planar velocity in the yaw frame over 0.82 s."""
+    """Smooth yaw-frame velocity over 0.82 s for coverage and directional RSI."""
     w, x, y, z = quat.T
     yaw = np.unwrap(np.arctan2(2 * (w*z + x*y), 1 - 2 * (y*y + z*z)))
     mid = .5 * (yaw[1:] + yaw[:-1])
@@ -276,6 +276,8 @@ class AmpMotionLibrary:
         if disc_pairs is not None:
             self._clip_steps = torch.tensor(clip_steps, device=pairs.device)
             self._clip_starts = self._clip_steps.cumsum(0) - self._clip_steps
+        if reset_poses is not None:
+            self._prepare_directional_resets(labels, sustained)
         counts = np.bincount(labels, minlength=len(STRATA))
         supported = np.bincount(labels[sustained], minlength=len(STRATA))
         confidence = np.minimum(supported / (5 * FPS), 1.)
@@ -330,12 +332,51 @@ class AmpMotionLibrary:
             torch.lerp(left, right, alpha, out=batch)
         return out.flatten(1)
 
-    def sample_reset(self, count):
-        """Uniform random recorded phases, independent of expert preloading."""
+    def _prepare_directional_resets(self, labels, sustained):
+        """Keep sustained segments, filtering out instantaneous stops and reversals."""
+        # RSI stores pelvis-local velocities. Compare against the yaw-only command
+        # frame even when the pelvis is tilted, before applying the random reset yaw.
+        q = self.reset_poses[:, 1:]
+        vx, vy, _ = _rotate(q, self.pairs[:, :3]).unbind(-1)
+        w, x, y, z = q.unbind(-1)
+        yaw = torch.atan2(2 * (w * z + x * y), 1 - 2 * (y.square() + z.square()))
+        c, s = yaw.cos(), yaw.sin()
+        dx, dy = c * vx + s * vy, c * vy - s * vx
+        self._reset_xy = torch.stack((dx, dy), dim=1)
+        self._reset_labels = torch.as_tensor(labels, device=self.pairs.device)
+        stable = torch.as_tensor(sustained, device=self.pairs.device)
+        self._reset_pools = []
+        self.audit["rsi_candidates"] = {}
+        for kind, aligned in ((BACK, -dx > dy.abs()), (LEFT, dy > dx.abs()), (RIGHT, -dy > dx.abs())):
+            pool = torch.where(stable & (self._reset_labels == kind) & aligned)[0]
+            self._reset_pools.append(pool)
+            self.audit["rsi_candidates"][STRATA[kind]] = len(pool)
+
+    def sample_reset(self, count, command=None, *, return_directions=False):
+        """Match pure backward/side commands. All other starts remain frame-uniform."""
         if self.reset_poses is None:
             raise RuntimeError("RSI requires the AMP training library")
         ids = torch.randint(len(self.pairs), (count,), device=self.pairs.device)
-        return self.reset_poses[ids], self.pairs[ids, :FRAME_DIM]
+        if command is not None:
+            if command.shape != (count, 3):
+                raise ValueError("Expected one (vx, vy, yaw) command per RSI start")
+            x, y, yaw = command.unbind(-1)
+            masks = ((x < 0) & (y == 0), (x == 0) & (y > 0), (x == 0) & (y < 0))
+            # Many recorded strides exceed the command limits. Pick the closest
+            # of three random candidates without scaling or splicing their poses.
+            for pool, mask in zip(self._reset_pools, masks, strict=True):
+                if not len(pool):
+                    continue  # Uniform fallback for a library without this direction.
+                candidates = pool[torch.randint(len(pool), (count, 3), device=ids.device)]
+                error = (self._reset_xy[candidates] - command[:, None, :2]).square().sum(-1)
+                best = candidates.gather(1, error.argmin(dim=1, keepdim=True)).squeeze(1)
+                ids = torch.where(mask & (yaw == 0), best, ids)
+        result = self.reset_poses[ids], self.pairs[ids, :FRAME_DIM]
+        if return_directions:
+            labels = self._reset_labels[ids]
+            counts = {STRATA[k]: (labels == k).sum() for k in (BACK, LEFT, RIGHT)}
+            return (*result, counts)
+        return result
 
     def command_weights(self, command):
         """Legacy coverage diagnostic. The discriminator is unconditional."""

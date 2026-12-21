@@ -29,7 +29,9 @@ from instinctlab.assets.unitree_g1 import G1_29DOF_REV10_PELVIS_CFG, beyondmimic
 from instinctlab.envs import InstinctRlEnv
 from instinctlab.monitors import MonitorTermCfg
 from instinctlab.tasks.locomotion.mdp import amp_rewards
-from instinctlab.tasks.locomotion.mdp.amp_commands import COMMAND_RANGES, AmpVelocityCommand, AmpVelocityCommandCfg
+from instinctlab.tasks.locomotion.mdp.amp_commands import (
+    COMMAND_RANGES, GROUP_PROBABILITIES, AmpVelocityCommand, AmpVelocityCommandCfg,
+)
 from instinctlab.tasks.locomotion.mdp.amp_rsi import AmpReferenceReset
 
 
@@ -337,7 +339,7 @@ class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.scene.contact_forces.update_period = self.sim.dt
-        self.run_name = "G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI"
+        self.run_name = "G1OmniLocoAMP_TK24_Front_CmdV4_Clearance_RSI"
 
 
 @configclass
@@ -377,7 +379,7 @@ class G1OmniLocoAmpEnv(InstinctRlEnv):
         super()._reset_idx(env_ids)
         self._first_action_step[env_ids] = self.common_step_counter + 1
         # Run after ordinary root/joint randomization and before observations.
-        self.amp_rsi.apply(self.scene, env_ids)
+        self.amp_rsi.apply(self.scene, env_ids, self.command_manager.get_command("base_velocity"))
 
     def _validate_teacher_contract(self):
         obs = self.observation_manager
@@ -397,7 +399,7 @@ class G1OmniLocoAmpEnv(InstinctRlEnv):
         ranges = (cmd.ranges.lin_vel_x, cmd.ranges.lin_vel_y, cmd.ranges.ang_vel_z)
         if (not isinstance(self.command_manager.get_term("base_velocity"), AmpVelocityCommand)
                 or tuple(map(tuple, ranges)) != COMMAND_RANGES
-                or tuple(cmd.group_probabilities) != (0.15, 0.30, 0.15, 0.15, 0.25)
+                or tuple(cmd.group_probabilities) != GROUP_PROBABILITIES
                 or tuple(cmd.resampling_time_range) != (5.0, 10.0)
                 or tuple(cmd.final_resampling_time_range) != (2.0, 5.0)
                 or cmd.heading_command or cmd.rel_heading_envs != 0 or not math.isclose(cmd.rel_standing_envs, 0.15)
