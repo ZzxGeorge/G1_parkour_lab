@@ -149,43 +149,104 @@ def _feet(entity):
     return SceneEntityCfg(entity, body_names=["left_ankle_roll_link", "right_ankle_roll_link"], preserve_order=True)
 
 
+def _joints(*names):
+    # Only waist joints lack a left/right prefix on Rev10.
+    patterns = [f"{name}_joint" if name.startswith("waist_") else f"(left|right)_{name}_joint" for name in names]
+    return SceneEntityCfg("robot", joint_names=patterns)
+
+
+def _idle(*names, pose_scale=1.0):
+    return {"asset_cfg": _joints(*names), "command_name": "base_velocity",
+            "threshold": 0.1, "pose_scale": pose_scale}
+
+
 @configclass
 class G1OmniLocoAmpRewardsCfg:
-    """G1-specific task reward. See docs/composable_parkour/G1_Stage1A/stage1a_amp_report.md."""
+    """G1 adaptation of 24 non-periodic TienKung-Lab walking terms, plus foot clearance.
 
-    # AMP_mjlab's torso tracking and pelvis stability, with a tighter horizontal
-    # and yaw kernel for the limited command range used by this teacher.
-    track_torso_velocity = RewTerm(
-        func=amp_rewards.track_torso_velocity, weight=1.0,
-        params={"asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
-                "command_name": "base_velocity", "std_xy": 0.5, "std_z": 1.0},
-    )
-    track_torso_rotation = RewTerm(
-        func=amp_rewards.track_torso_rotation, weight=1.0,
-        params={"asset_cfg": SceneEntityCfg("robot", body_names="torso_link"),
-                "command_name": "base_velocity", "std_yaw": 0.5, "std_tilt": math.pi},
-    )
-    pelvis_stability = RewTerm(func=amp_rewards.pelvis_stability, weight=0.5, params={"std": math.pi})
-    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-2.0)
+    See the Stage 1A report for the Rev10 geometry and WalkandRun statistics.
+    """
 
-    # TienKung's default-pose prior applies only at rest. Leave moving arms,
-    # waist and legs free to follow the learned motion prior.
-    idle_upper_body = RewTerm(
+    track_lin_vel_xy_exp = RewTerm(
+        func=amp_rewards.track_lin_vel_xy_yaw_frame_exp, weight=1.0,
+        params={"command_name": "base_velocity", "std": 0.5},
+    )
+    track_ang_vel_z_exp = RewTerm(
+        func=amp_rewards.track_ang_vel_z_world_exp, weight=1.0,
+        params={"command_name": "base_velocity", "std": 0.5},
+    )
+    lin_vel_z_l2 = RewTerm(func=mdp.lin_vel_z_l2, weight=-1.0)
+    ang_vel_xy_l2 = RewTerm(func=mdp.ang_vel_xy_l2, weight=-0.05)
+    energy = RewTerm(func=amp_rewards.joint_power, weight=-1.0e-3)
+    dof_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
+    action_rate_l2 = RewTerm(func=amp_rewards.action_rate_l2, weight=-0.01)
+    undesired_contacts = RewTerm(
+        func=mdp.undesired_contacts, weight=-1.0,
+        params={"sensor_cfg": SceneEntityCfg("contact_forces", body_names=[
+            ".*_knee_link", ".*_shoulder_roll_link", ".*_elbow_link", "pelvis",
+            "torso_link", ".*_wrist_.*_link",
+        ]), "threshold": 1.0},
+    )
+    # The G1 waist has three DoFs. Stabilize torso and pelvis independently.
+    body_orientation_l2 = RewTerm(
+        func=amp_rewards.body_orientation_l2, weight=-2.0,
+        params={"asset_cfg": SceneEntityCfg("robot", body_names="torso_link")},
+    )
+    flat_orientation_l2 = RewTerm(func=mdp.flat_orientation_l2, weight=-1.0)
+    termination_penalty = RewTerm(func=amp_rewards.termination_penalty, weight=-200.0)
+    feet_slide = RewTerm(
+        func=amp_rewards.feet_slide, weight=-0.25,
+        params={"asset_cfg": _feet("robot"), "sensor_cfg": _feet("contact_forces")},
+    )
+    feet_force = RewTerm(
+        func=amp_rewards.excess_foot_load, weight=-0.003,
+        params={"sensor_cfg": _feet("contact_forces"), "threshold": 500.0, "cap": 400.0},
+    )
+    feet_too_near = RewTerm(
+        func=amp_rewards.feet_too_near, weight=-2.0,
+        params={"asset_cfg": _feet("robot"), "threshold": 0.16},
+    )
+    feet_stumble = RewTerm(
+        func=amp_rewards.feet_stumble, weight=-2.0, params={"sensor_cfg": _feet("contact_forces")},
+    )
+    dof_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-2.0)
+
+    # Cover all 29 joints once at rest. Do not pull the knees back to the
+    # bent 0.669 rad spawn pose. A scaled leg pose keeps the sole nearly flat.
+    joint_deviation_hip = RewTerm(
         func=amp_rewards.idle_posture, weight=-0.15,
-        params={"command_name": "base_velocity", "threshold": 0.1,
-                "asset_cfg": SceneEntityCfg("robot", joint_names=[
-                    "waist_.*", ".*_shoulder_.*", ".*_elbow_joint", ".*_wrist_.*",
-                ])},
+        params=_idle("hip_yaw", "hip_roll", "waist_yaw", "waist_roll", "waist_pitch"),
     )
-    idle_legs = RewTerm(
-        func=amp_rewards.idle_posture, weight=-0.02,
-        params={"command_name": "base_velocity", "threshold": 0.1,
-                "asset_cfg": SceneEntityCfg("robot", joint_names=[".*_hip_.*", ".*_knee_joint", ".*_ankle_.*"])},
+    joint_deviation_arms = RewTerm(
+        func=amp_rewards.idle_posture, weight=-0.10,
+        params=_idle("shoulder_pitch", "shoulder_roll", "shoulder_yaw", "elbow",
+                     "wrist_roll", "wrist_pitch", "wrist_yaw"),
     )
-    power = RewTerm(func=amp_rewards.joint_power, weight=-1.0e-3)
-    joint_acc_l2 = RewTerm(func=mdp.joint_acc_l2, weight=-2.5e-7)
-    action_rate_l2 = RewTerm(func=mdp.action_rate_l2, weight=-0.01)
-    joint_pos_limits = RewTerm(func=mdp.joint_pos_limits, weight=-10.0)
+    joint_deviation_legs = RewTerm(
+        func=amp_rewards.idle_posture, weight=-0.05,
+        params=_idle("hip_pitch", "knee", "ankle_pitch", "ankle_roll", pose_scale=0.42),
+    )
+    # Four 50 Nm ankle drives: -mean((torque / 50)**2).
+    ankle_torque = RewTerm(
+        func=mdp.joint_torques_l2, weight=-0.0001, params={"asset_cfg": _joints("ankle_pitch", "ankle_roll")},
+    )
+    ankle_action = RewTerm(
+        func=amp_rewards.joint_action_l1, weight=-0.001, params={"asset_cfg": _joints("ankle_pitch", "ankle_roll")},
+    )
+    # Keep room for lateral balance and turning in the unit-scale G1 action space.
+    hip_roll_action = RewTerm(
+        func=amp_rewards.joint_action_l1, weight=-0.30, params={"asset_cfg": _joints("hip_roll")},
+    )
+    hip_yaw_action = RewTerm(
+        func=amp_rewards.joint_action_l1, weight=-0.20, params={"asset_cfg": _joints("hip_yaw")},
+    )
+    # A neutral band covers forward walking and standing. Let the feet
+    # reposition during lateral steps and turns without imposing a fixed width.
+    feet_y_distance = RewTerm(
+        func=amp_rewards.feet_y_distance, weight=-2.0,
+        params={"asset_cfg": _feet("robot"), "command_name": "base_velocity",
+                "minimum": 0.15, "maximum": 0.25, "lateral_threshold": 0.1, "yaw_threshold": 0.35},
+    )
     # Relative ankle height during single support. Flight and double support
     # earn nothing; the speed factor also suppresses a stationary raised foot.
     foot_clearance_reward = RewTerm(
@@ -193,20 +254,6 @@ class G1OmniLocoAmpRewardsCfg:
         params={"asset_cfg": _feet("robot"), "sensor_cfg": _feet("contact_forces"),
                 "command_name": "base_velocity", "target_height": 0.08, "std": 0.05, "tanh_mult": 2.0},
     )
-    foot_slip = RewTerm(
-        func=amp_rewards.foot_slip, weight=-0.25,
-        params={"asset_cfg": _feet("robot"), "sensor_cfg": _feet("contact_forces"),
-                "command_name": "base_velocity", "command_threshold": 0.1, "contact_threshold": 10.0},
-    )
-    excess_foot_load = RewTerm(
-        func=amp_rewards.excess_foot_load, weight=-0.003,
-        params={"sensor_cfg": _feet("contact_forces"), "threshold": 500.0, "cap": 400.0},
-    )
-    feet_too_close = RewTerm(
-        func=amp_rewards.feet_too_close, weight=-2.0,
-        params={"asset_cfg": _feet("robot"), "minimum": 0.15},
-    )
-    termination_penalty = RewTerm(func=mdp.is_terminated, weight=-200.0)
 
 
 @configclass
@@ -290,7 +337,7 @@ class G1OmniLocoAmpEnvCfg(ManagerBasedRLEnvCfg):
         self.sim.dt = 0.005
         self.sim.render_interval = self.decimation
         self.scene.contact_forces.update_period = self.sim.dt
-        self.run_name = "G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_RSI"
+        self.run_name = "G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI"
 
 
 @configclass
@@ -318,9 +365,17 @@ class G1OmniLocoAmpEnv(InstinctRlEnv):
         super().load_managers()
         self._validate_teacher_contract()
         self.amp_rsi = AmpReferenceReset(self.cfg.rsi_probability)
+        # Initial episode lengths can be randomized. Track the first action by
+        # global step so that only the environments just reset skip action rate.
+        self._first_action_step = torch.ones(self.num_envs, dtype=torch.long, device=self.device)
+
+    @property
+    def amp_first_action(self):
+        return self._first_action_step == self.common_step_counter
 
     def _reset_idx(self, env_ids):
         super()._reset_idx(env_ids)
+        self._first_action_step[env_ids] = self.common_step_counter + 1
         # Run after ordinary root/joint randomization and before observations.
         self.amp_rsi.apply(self.scene, env_ids)
 

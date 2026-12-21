@@ -12,6 +12,20 @@ from unittest import TestCase
 BASE = "Instinct-Unified-OmniLoco-G1"
 AMP = "Instinct-Unified-OmniLoco-AMP-G1"
 
+# Locked reference for the training and Play defaults. The three gait clock
+# terms in TienKung's LiteRewardCfg are deliberately absent.
+AMP_REWARD_WEIGHTS = {
+    "track_lin_vel_xy_exp": 1.0, "track_ang_vel_z_exp": 1.0,
+    "lin_vel_z_l2": -1.0, "ang_vel_xy_l2": -0.05, "energy": -1e-3,
+    "dof_acc_l2": -2.5e-7, "action_rate_l2": -0.01, "undesired_contacts": -1.0,
+    "body_orientation_l2": -2.0, "flat_orientation_l2": -1.0, "termination_penalty": -200.0,
+    "feet_slide": -0.25, "feet_force": -0.003, "feet_too_near": -2.0,
+    "feet_stumble": -2.0, "dof_pos_limits": -2.0,
+    "joint_deviation_hip": -0.15, "joint_deviation_arms": -0.10, "joint_deviation_legs": -0.05,
+    "ankle_torque": -0.0001, "ankle_action": -0.001, "hip_roll_action": -0.30, "hip_yaw_action": -0.20,
+    "feet_y_distance": -2.0, "foot_clearance_reward": 0.5,
+}
+
 
 def check_configs():
     # An Isaac extension may have preloaded modules during AppLauncher startup.
@@ -93,6 +107,14 @@ def check_configs():
             check.assertEqual(env.rsi_probability, 0.0 if play else 0.5)
             check.assertIs(type(env), independent.G1OmniLocoAmpPlayEnvCfg if play else independent.G1OmniLocoAmpEnvCfg)
             check.assertIs(type(env.rewards), independent.G1OmniLocoAmpRewardsCfg)
+            weights = {k: v.weight for k, v in vars(env.rewards).items() if isinstance(v, RewardTermCfg)}
+            check.assertEqual(weights, AMP_REWARD_WEIGHTS)
+            check.assertEqual(env.rewards.feet_too_near.params["threshold"], 0.16)
+            width = env.rewards.feet_y_distance.params
+            check.assertEqual(tuple(width[k] for k in ("minimum", "maximum", "lateral_threshold", "yaw_threshold")),
+                              (0.15, 0.25, 0.1, 0.35))
+            check.assertEqual(env.rewards.joint_deviation_legs.params["pose_scale"], 0.42)
+            check.assertEqual(env.rewards.body_orientation_l2.params["asset_cfg"].body_names, "torso_link")
             term = env.rewards.foot_clearance_reward
             check.assertIs(term.func, foot_clearance_reward)
             check.assertEqual(term.weight, 0.5)

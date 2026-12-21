@@ -1,8 +1,8 @@
 # Composable Parkour · Stage 1A 开发报告
 
-2026-12-20 · Windows 工作区 · [操作指南与完整命令](stage1a_amp.md)
+2026-12-21 · Windows 工作区 · [操作指南与完整命令](stage1a_amp.md)
 
-**当前状态**　按用户确认的 TienKung-Lab 行走方案，G1 AMP 采用有界二次风格奖励、最小二乘判别器（LSGAN）和联合 Adam。风格系数 0.3，任务混合权重 0.7，风格贡献每步上限 0.09。保留 WalkandRun、50% RSI、15 项任务奖励、原 G1 Actor/Critic 接口及指令课程。旧 BCE 权重可回放，本版需要从头训练。已验证计算链路，尚未进行 Isaac Sim 物理训练，持续屈膝是否改善仍待实测。
+**当前状态**　按用户确认的 TienKung-Lab 行走方案，G1 AMP 采用有界二次风格奖励、最小二乘判别器（LSGAN）和联合 Adam。风格系数 0.3，任务混合权重 0.7，风格贡献每步上限 0.09。本轮改为适配 G1 的 24 项非周期奖励加原抬脚奖励，保留 WalkandRun、50% RSI、原 Actor/Critic 接口及指令课程。旧 368 维权重可回放，新奖励实验建议从头训练。已验证计算链路，尚未进行 Isaac Sim 物理训练，持续屈膝是否改善仍待实测。
 
 ## 1. 基线与文件清单
 
@@ -24,7 +24,7 @@
 | v2、v3 建议继承原 OmniLoco 并沿用 PPO 任务奖励 | 延续用户此前要求，AMP 采用独立环境和奖励配置。原 PPO 使用自己的任务 ID。 |
 | 路线图和两版任务书规定高程 527 维、Actor 623→29，要求可替换原 Stage 2 教师 | 按用户最新澄清保留 `torso_link` 挂点，仅移除躯干后方射线。AMP 高程 272 维、Actor 368→29。原 Stage 2 配置和原 PPO 均保持 623 维。新教师不能直接替换旧权重。 |
 | 旧版使用 PHP 与 WalkandRun 合并库 | 按用户最新要求，只用 17 条 WalkandRun 生成专家对、计算归一化统计和采样。PHP 保留在归档中，供离线回放与复核。 |
-| Preflight 要求保留 14 项奖励 | 按用户 12 月 20 日的要求，AMP 训练和回放新增第 15 项摆脚净空奖励。复用共享行走函数，独立配置参数。没有改动 Flat、OmniLoco 或其他阶段。 |
+| Preflight 保留 14 项，前版再加抬脚奖励 | 按用户 12 月 21 日的最新要求，使用天工行走奖励的 24 个非周期项，针对 G1 的关节、足间距、静止腿姿和执行器适配，并保留原抬脚奖励。不添加步态相位。 |
 | v3 初版采用 BCE、log 风格奖励和 134 维帧对 | 用户先指定风格系数 0.15，随后明确选择完整对齐 TienKung 的 0.3 与 0.7。前一系数不再参与任何计算。G1 判别器改用 140 维帧对，移除速度覆盖门控，任务奖励及指令生成仍沿用 G1 配置。 |
 
 前版在 `b01c8ea` 基础上按 Preflight 第 1 节和用户补充要求完成指令课程、日志、测试，并将 117 条行走动作随 Git 分发。保留躯干前向 272 点、14 项任务奖励、0.002 风格系数和原网络。训练机联调、正式训练和选模均未执行。
@@ -48,7 +48,8 @@
 | 新增 | [指令课程](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_commands.py) 和 [课程测试](../../../scripts/tests/test_amp_commands.py) |
 | 新增 | [RSI 重置](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_rsi.py) 和 [RSI 测试](../../../scripts/tests/test_amp_rsi.py) |
 | 新增 | [最小二乘判别器及在线归一化](../../../source/instinct_rl/instinct_rl/amp_lsgan.py)、[判别器测试](../../../scripts/tests/test_amp_lsgan.py)、[与 TienKung 源码逐项比较](../../../scripts/tools/compare_tienkung_amp.py) |
-| 本轮修改 | `amp_features.py`、`amp_motion.py`、`omni_loco_amp.py`、`omni_loco_amp_env_cfg.py`、`agents/omni_loco_amp_cfg.py`、`check_amp_configs.py`、`audit_amp_motions.py`、`test_amp_motion.py`、`test_omni_loco_amp.py`、指南和本报告。 |
+| 本轮修改 | `omni_loco_amp_env_cfg.py`、`amp_rewards.py`、`check_amp_configs.py`、`test_amp_rewards.py`、指南和本报告。新增[天工与 G1 奖励对照工具](../../../scripts/tools/compare_tienkung_rewards.py)。 |
+| 前版 LSGAN 修改 | `amp_features.py`、`amp_motion.py`、`omni_loco_amp.py`、`omni_loco_amp_env_cfg.py`、`agents/omni_loco_amp_cfg.py`、`check_amp_configs.py`、`audit_amp_motions.py`、`test_amp_motion.py`、`test_omni_loco_amp.py`、指南和本报告。 |
 | 修改 | [行走监控](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/loco_metrics.py) 采用 AMP 命令项提供的分箱范围，原 PPO 保持原分箱 |
 | 新增 | [动作包和数据来源](../../../data/amp_locomotion/README.md)、[校验清单](../../../data/amp_locomotion/manifest.tsv)及 117 个 NPZ |
 
@@ -186,41 +187,61 @@ WalkandRun 速度直方图按左闭右开计数。给定分界点，首尾区间
 
 ## 6. AMP 独立行走奖励
 
-[配置及权重](../../../source/instinctlab/instinctlab/tasks/locomotion/config/g1/omni_loco_amp_env_cfg.py)位于 `G1OmniLocoAmpRewardsCfg`。[向量化函数](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_rewards.py)处理跟踪、静止姿态、关节功率和足部约束。两条路线各自维护奖励，旧 Flat 的 19 项配置未改。AMP 训练与 Play 使用同一套 15 项任务奖励，只有训练会加入判别器风格项。
+[配置及权重](../../../source/instinctlab/instinctlab/tasks/locomotion/config/g1/omni_loco_amp_env_cfg.py)位于 `G1OmniLocoAmpRewardsCfg`。[向量化函数](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_rewards.py)处理跟踪、静止姿态、关节功率和足部约束。两条路线各自维护奖励，旧 Flat 的 19 项配置未改。只有训练会加入判别器风格项。
 
 ### 参考实现与 G1 适配
 
-- 参考 [TienKung-Lab 行走配置](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/walk_cfg.py)和[奖励函数](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/mdp/rewards.py)中仅在近零指令约束默认姿态的思路，并引入功率、足部负载和最小间距约束。未设置固定步态时钟或固定步宽。
-- 摆脚项复用仓库的 [foot_clearance_reward](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/rewards.py)。初值沿用 G1 已有参数。目标为摆动踝相对支撑踝的逐帧高度差，脚掌俯仰会改变实际足底净空。机器人和接触传感器分别按左、右 `ankle_roll_link` 顺序解析索引。传感器每 5 ms 更新一次，奖励每 20 ms 计算一次。
-- 参考 [AMP_mjlab 的 AMP 任务配置](https://github.com/ccrpRepo/AMP_mjlab/blob/6c7a2947fccc973e4af8e6d90e550400f1b6fcfc/src/tasks/amp_loco/amp_env_cfg.py)、[G1 配置](https://github.com/ccrpRepo/AMP_mjlab/blob/6c7a2947fccc973e4af8e6d90e550400f1b6fcfc/src/tasks/amp_loco/config/g1/env_cfgs.py)和[行走奖励](https://github.com/ccrpRepo/AMP_mjlab/blob/6c7a2947fccc973e4af8e6d90e550400f1b6fcfc/src/tasks/amp_loco/mdp/rewards.py)中的躯干速度、骨盆稳定和支撑足滑移。已排除恢复专用根高度项、延迟奖励、跌倒初始化和起身数据。当前传感器只提供净接触力，未把非法触地当作自碰惩罚。保留机器人本身的自碰物理设置。
-- 原任务和评测都将指令解释为骨盆航向系的水平速度，因此使用该航向变换躯干速度。水平与偏航误差宽度取 0.5，竖直和倾斜速度使用较宽的核。相比仅跟踪根速度，这会直接约束上身晃动。实际收益需在仿真中测量。
-- 以 `WalkandRun` 的 7,417 帧复核左右踝中心的水平间距，1% 分位约 0.1505 m。初版只对低于 0.15 m 的间距惩罚，不强制维持某个站距。侧移并脚时需检查该项是否偏强。
+依据 [TienKung-Lab 行走配置](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/walk_cfg.py#L63-L159)、[奖励源码](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/mdp/rewards.py)及[环境步进](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/tienkung_env.py#L420-L477)，保留 24 项非周期奖励的用途。排除 `gait_feet_frc_perio`、`gait_feet_spd_perio` 和 `gait_feet_frc_support_perio`。没有固定步频、步态相位观测或周期掩码。第 25 项继续复用 G1 的 [foot_clearance_reward](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/rewards.py)。训练与 Play 使用同一套任务奖励。指令切换仍在当前动作计分之后，避免用下一条指令评价上一条动作。
+
+**足间距。** 对 17 条 WalkandRun 在各片段内形成的 7,400 对相邻帧，取首帧，将左踝减右踝的位置向量旋转到骨盆完整局部坐标系。纵向、横向和偏航速度采用第 4 节的片内平滑估计。按帧对等权统计，不能视作训练时的指令标签或接触标签。
+
+| 子集 | 样本 | 有符号横向踝距中位数 | 统计条件 |
+| --- | ---: | ---: | --- |
+| 全部 | 7,400 | 0.218 m | 片内首帧 |
+| 稳定前行 | 679 | 0.178 m | 持续分层 ≥0.4 s，0.5 < vx < 1.5，横速绝对值 <0.1，偏航速率绝对值 <0.35 |
+| 近静止 | 1,332 | 0.244 m | 持续分层 ≥0.4 s，平移速率加偏航速率绝对值 <0.1 |
+
+G1 Rev10 默认站姿横向踝距约 0.237 m。天工的 0.299 m 目标比这三组中位数都宽。改用 0.15～0.25 m 免罚区间，覆盖 640/679 个稳定前行样本。侧移或明显转向时解除横向限制。三维踝距的 1% 分位为 0.164 m，最小间距阈值从 0.20 调为 0.16 m，全部样本中触发占比从 6.97% 降至 0.82%。该项始终生效。
+
+**静止腿姿。** 近静止样本两膝合并中位数为 0.152 rad。为保留屈膝余量，静止腿姿目标取 [Rev10 默认值](../../../source/instinctlab/instinctlab/assets/unitree_g1.py#L576)的 0.42 倍，髋俯仰、膝、踝俯仰依次约 −0.131、0.281、−0.152 rad。左右足俯仰接近水平。按 URDF 正向运动学估算，双足最低碰撞球距地 2 mm 时，骨盆高度由默认姿态的 0.759 m 变为 0.788 m。这里只调静止奖励，保留初始姿态、RSI 与关节目标零点。行走和原地转向不受静止姿态约束，不能据此认定行走屈膝会改善。
+
+**姿态与动作。** G1 有三自由度腰部，躯干和骨盆分别约束。静止时将 29 个关节分为 7、14、8 三组，各计一次。上肢纳入腕部后降低单关节权重。G1 的动作缩放为 1.0，天工为 0.25。髋部权重按 G1 初始噪声和全向任务选取。若动作独立、均值为零、标准差为 0.30，四个髋滚转和偏航输出的预期合计惩罚幅度从约 0.957 降至 0.239，给侧向平衡和转向留出空间。该估算只用于选择初值。
+
+**踝部负载。** G1 四个踝执行器仿真力矩限值均为 50 N·m，权重取 −1/(4×50²)。四轴都达到限值时，该项的积分前惩罚为 −1，天工原系数在同样输入下为 −5。隐式执行器提供估计力矩。Rev10 URDF 标称总质量约 33.34 kg，保留 500 N 的双足竖直力向量范数阈值，约为标称重力的 1.53 倍。质量随机化会改变该比例，实际冲击和饱和率待测。
 
 ### 公式和权重
 
-设 c = ‖水平速度指令‖₂ + |偏航速度指令|。v 是按骨盆航向旋转后的躯干原点线速度。ωz 是躯干世界系偏航角速度，ωxy 是躯干局部横滚、俯仰角速度。下表权重为环境按控制周期积分前的值。
+设 c = ‖水平速度指令‖₂ + 偏航指令绝对值。下面为控制周期积分前的权重。关节动作幅度取原始策略输出绝对值，单轴计分上限 100，不改变实际动作。踝部均按左、右 `ankle_roll_link` 分别解析传感器和刚体索引。历史接触取最近 3 个 5 ms 物理采样。
 
-| 项 | 权重 | 每步计算 |
-| --- | ---: | --- |
-| track_torso_velocity | +1.0 | exp(−‖vxy−指令xy‖² / 0.5² − vz² / 1.0²) |
-| track_torso_rotation | +1.0 | exp(−(ωz−指令z)² / 0.5² − ‖ωxy‖² / π²) |
-| pelvis_stability | +0.5 | exp(−骨盆局部横滚、俯仰角速度平方和 / π²)，不惩罚纯偏航 |
-| flat_orientation_l2 | −2.0 | 基座单位重力投影 xy 分量平方和 |
-| idle_upper_body | −0.15 | 仅 c < 0.1，腰、肩、肘和腕相对默认关节角的绝对偏差和 |
-| idle_legs | −0.02 | 仅 c < 0.1，髋、膝、踝相对默认关节角的绝对偏差和 |
-| power | −0.001 | 29 个关节的力矩与角速度逐项相乘后取 L2 范数。隐式执行器力矩是估计值。 |
-| joint_acc_l2 | −2.5×10⁻⁷ | 全部关节加速度平方和 |
-| action_rate_l2 | −0.01 | 相邻两步原始动作差的平方和 |
-| joint_pos_limits | −10 | 全关节软限位越界距离之和，Rev10 软限位因子 0.9 |
-| foot_clearance_reward | +0.5 | 满足下述单支撑和指令条件时，exp(−((h − 0.08) / 0.05)²) × tanh(2u)，其他情况为零 |
-| foot_slip | −0.25 | c > 0.1 时，各竖直净接触力 >10 N 的脚的足底中心水平速度平方和 |
-| excess_foot_load | −0.003 | 双足竖直净接触力向量的 L2 范数减 500 N 后裁到 [0,400] N |
-| feet_too_close | −2.0 | max(0, 0.15 m − 两踝 roll 连杆原点水平距离) |
-| termination_penalty | −200 | 非超时终止指示量 |
+| 项 | 天工 | G1 | G1 计算 |
+| --- | ---: | ---: | --- |
+| track_lin_vel_xy_exp | +1 | +1 | 根刚体质心世界线速度按骨盆航向变换，exp(−水平跟踪误差平方和 / 0.5²) |
+| track_ang_vel_z_exp | +1 | +1 | exp(−世界系根偏航速率跟踪误差平方 / 0.5²) |
+| lin_vel_z_l2 | −1 | −1 | 根局部 z 线速度平方 |
+| ang_vel_xy_l2 | −0.05 | −0.05 | 根局部 xy 角速度平方和 |
+| energy | −0.001 | −0.001 | 29 轴力矩与角速度逐项乘积的 L2 范数 |
+| dof_acc_l2 | −2.5×10⁻⁷ | −2.5×10⁻⁷ | 关节加速度平方和 |
+| action_rate_l2 | −0.01 | −0.01 | 当前与上一步原始动作差的平方和，局部重置后首个动作计零 |
+| undesired_contacts | −1 | −1 | 历史净接触力模长超过 1 N 的骨盆、躯干、膝、肩 roll、肘和腕刚体数量 |
+| body_orientation_l2 | −2 | −2 | 躯干局部单位重力 xy 投影平方和 |
+| flat_orientation_l2 | −1 | −1 | 骨盆局部单位重力 xy 投影平方和 |
+| termination_penalty | −200 | −200 | 非超时终止，同一步同时超时也不罚 |
+| feet_slide | −0.25 | −0.25 | 历史净接触力模长超过 1 N 的踝刚体质心水平速率之和，静止也计算 |
+| feet_force | −0.003 | −0.003 | 双踝竖直净接触力向量的 L2 范数减 500 N 后裁到 [0,400] N |
+| feet_too_near | −2 | −2 | max(0, 0.16 m − 两踝原点三维距离) |
+| feet_stumble | −2 | −2 | 任一踝当前水平净力模长 > 5 倍竖直分量绝对值，每步最多计一次 |
+| dof_pos_limits | −2 | −2 | 全关节软限位越界距离之和，G1 软限位因子 0.9 |
+| joint_deviation_hip | −0.15 | −0.15 | c < 0.1 时，双髋 roll、yaw 和腰三轴相对默认值的绝对偏差和 |
+| joint_deviation_arms | −0.20 | −0.10 | c < 0.1 时，双肩、肘、腕相对默认值的绝对偏差和 |
+| joint_deviation_legs | −0.02 | −0.05 | c < 0.1 时，双髋 pitch、膝、踝相对 0.42 倍默认值的绝对偏差和 |
+| ankle_torque | −0.0005 | −0.0001 | 四踝轴估计力矩平方和 |
+| ankle_action | −0.001 | −0.001 | 四踝轴动作幅度和 |
+| hip_roll_action | −1 | −0.30 | 双髋 roll 动作幅度和 |
+| hip_yaw_action | −1 | −0.20 | 双髋 yaw 动作幅度和 |
+| feet_y_distance | −2 | −2 | 指令横速绝对值 <0.1 m/s 且偏航速率绝对值 <0.35 rad/s 时，有符号横向踝距到 [0.15,0.25] m 区间的距离 |
+| foot_clearance_reward | 无 | +0.5 | 单支撑且满足下述条件时，exp(−((h−0.08)/0.05)²) × tanh(2u) |
 
 摆脚奖励使用完整指令向量 (vx, vy, wz) 的二范数 > 0.1，包含原地转向。要求恰有一脚 `current_contact_time > 0`，另一脚未接触且 `current_air_time > 0`。h 为摆动踝减支撑踝的世界高度差，单位 m。u 为两脚世界系水平速度差的二范数，单位 m/s。双脚腾空、双脚支撑或双脚相对水平速度为零时该项都为零。它不会惩罚腾空，也不能保证左右交替。单脚支撑时反复摆动另一只脚仍有可能得分。
-
-Rev10 足底接触球前后位置为 0.12 和 −0.05 m，最低 z 为 −0.035 m。以踝 roll 连杆局部 (0.035, 0, −0.035) m 作为足底中心，使用连杆线速度加角速度与世界系偏移的叉积。接触力为足地接触的近似。原地旋转只要指令超过阈值，也会计入滑移，不会被要求保持默认关节角。
 
 ```text
 r_task = 0.02 × Σ(w × f)
@@ -228,21 +249,24 @@ r_style = max(0, 1 − 0.25 × (D(normalized_pair) − 1)²)
 r_total = 0.7 × r_task + (1 − 0.7) × 0.3 × valid × r_style
 ```
 
-[行走配置](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/walk_cfg.py#L333)与[混合公式](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/rsl_rl/rsl_rl/modules/discriminator.py#L124)对应上述默认值。有效帧对 D=0 时贡献 0.0675，D=1 时达到上限 0.09。任务奖励在环境中积分一次，风格项不再乘 dt。正向任务项合计每步上限从 0.06 缩放到 0.042，终止惩罚由 −4 缩放到 −2.8。超时价值补偿在混合后单独添加。配置风格系数为 0 时保持完整任务奖励，跳过动作库、RSI 和判别器。
+[行走配置](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/walk_cfg.py#L333)与[混合公式](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/rsl_rl/rsl_rl/modules/discriminator.py#L124)对应上述默认值。有效帧对 D=0 时贡献 0.0675，D=1 时达到上限 0.09。任务奖励在环境中积分一次，风格项不再乘 dt。正向任务项合计每步上限从 0.05 缩放到 0.035，终止惩罚由 −4 缩放到 −2.8。超时价值补偿在混合后单独添加。配置风格系数为 0 时保持完整任务奖励，跳过动作库、RSI 和判别器。
 
-保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_LocoV2_Front_CmdV3_Clearance_RSI`，默认运行名为 `amp_obs368_scale1_walkandrun_lsgan`。请用从头训练的运行做对照。
+保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_TK24_Front_CmdV3_Clearance_RSI`，默认运行名为 `amp_obs368_scale1_walkandrun_lsgan`。请用从头训练的运行做对照。
 
 ## 7. 测试、回归与验证边界
 
-本轮使用 WalkandRun 重跑仓库检查及 CPU 测试。Clip 02、原任务隔离和模拟场景检查保留前版记录。下方另列与上游实际代码的单步数值对照。
+本轮重跑仓库检查、CPU 测试、Clip 02 回归和奖励对照。其余历史验证按对应版本保留。
+
+- 执行 `python -B -m scripts.tools.compare_tienkung_rewards <可信的 TienKung-Lab 目录>`，读取上游 `e09a70b` 的行走配置和奖励源码。256 组固定种子的合成输入中，24 项里 17 项原始计算相符，最大绝对差约 5.07×10⁻⁷。其余 7 项调整了输入、阈值或公式。共 5 项更改权重，其中 2 项同时更改输入。脚本使用替代的 Isaac Lab 通用函数和配置接口，不比较已移除的 3 项周期奖励或 G1 独有抬脚项。
+- 另用本机 Isaac Lab 2.3.2 的 `configclass`、`SceneEntityCfg`、通用奖励与 `RewardManager` 配合替代场景，加载全部 7,417 帧 WalkandRun 的刚体及关节位姿、速度。25 项均能解析和计算，批量结果有限。接触、力矩、默认角、控制动作和终止等为合成输入，验证范围仅限计算与接口。
 
 | 实际执行 | 结果 |
 | --- | --- |
-| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 138 项通过。验证旧目录只选择 WalkandRun，专家对与显式子目录逐元素相同。训练拒绝 PHP、多路径、伪装在 WalkandRun 目录中的 PHP 及旧版 BCE 续训。 |
+| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 146 项通过。验证旧目录只选择 WalkandRun，专家对与显式子目录逐元素相同。训练拒绝 PHP、多路径、伪装在 WalkandRun 目录中的 PHP 及旧版 BCE 续训。 |
 | RSI | 由 NPZ 记录的脚踝姿态独立复算全部 7,400 个重置高度，误差小于 3 微米。全部重置关节角和角速度满足 Rev10 URDF 硬限位，专家帧对与无 RSI 的加载结果逐元素相等。单测覆盖局部重置、0/0.5/1 概率、无效值、双速度旋转和计数。另载入本机 Isaac Lab 2.3.2 的真实四元数函数与替代场景，7,400 次姿态投影回 67 维特征的最大绝对误差小于 2.39 × 10⁻⁶。种子 42 的 4,096 次抽样中有 2,051 次命中。使用本机 configclass 和替代场景依赖核对了训练与 Play 默认值、字典覆盖和实例隔离。 |
-| 摆脚奖励 | 新增 2 项单测，覆盖左右脚互换、传感器索引、相对高度与速度、纯转向、静止、双支撑、双脚腾空和计时未初始化。隔离加载 15 项奖励配置，使用 17 条 WalkandRun 的 7,417 帧位姿与速度验证摆脚项。以两踝高度差超过 2 cm 时较低脚支撑构造模拟计时，前进指令 0.8 m/s 时与独立公式最大差为 0。零指令和全腾空时均为零。NPZ 未提供真实足力，本机缺少 Isaac Sim，尚未实测仿真接触或步态。 |
+| 摆脚奖励（前版记录） | 新增 2 项单测，覆盖左右脚互换、传感器索引、相对高度与速度、纯转向、静止、双支撑、双脚腾空和计时未初始化。隔离加载 15 项奖励配置，使用 17 条 WalkandRun 的 7,417 帧位姿与速度验证摆脚项。以两踝高度差超过 2 cm 时较低脚支撑构造模拟计时，前进指令 0.8 m/s 时与独立公式最大差为 0。零指令和全腾空时均为零。NPZ 未提供真实足力，本机缺少 Isaac Sim，尚未实测仿真接触或步态。 |
 | 无效 AMP 路径隔离 | 临时指定不存在的数据目录，再跑注册检查与旧 84 项，全部通过。验证旧测试进程未导入 `instinct_rl.amp_motion`。 |
-| `scripts/check_repo.py` | 解析 287 份 Python 文件，34 个 Gym 注册，原五阶段 12 个和新增 AMP 2 个训练及 Play ID 齐全。两份 Rev10 URDF 各 35 个网格，5 份动作选择及 11 份 Baseline NPZ 完整。117 条 AMP 文件由独立清单测试验证。 |
+| `scripts/check_repo.py` | 解析 288 份 Python 文件，34 个 Gym 注册，原五阶段 12 个和新增 AMP 2 个训练及 Play ID 齐全。两份 Rev10 URDF 各 35 个网格，5 份动作选择及 11 份 Baseline NPZ 完整。117 条 AMP 文件由独立清单测试验证。 |
 | Clip 02 回归 | 363 帧、60 Hz，启动 0.726 s，入口 −0.987830 m，出口 +1.226418 m，与基线相符。 |
 | 配置与接口 | 本地 Isaac Lab 2.3.2 的 configclass、字典和配置解析代码配合替代的缺失环境依赖做隔离验证。验证 PPO、AMP、Play 的有效算法配置、YAML 往返和嵌套配置隔离。云端真实 Gym 和场景仍待验证。 |
 | 躯干前向扫描 | 使用本机 Isaac Lab 2.3.2 的真实配置类和网格函数，Gym 与场景依赖用替代接口。原 PPO 先载入和 AMP 先载入均通过。AMP 训练、Play 的 272 个局部坐标与原网格每行后 16 点最大绝对差约 2.24 × 10⁻⁸ m。验证了错误偏移、反序及错误点数会触发异常。 |
@@ -254,7 +278,7 @@ r_total = 0.7 × r_task + (1 − 0.7) × 0.3 × valid × r_style
 | 存档与加载 | 368 维 AMP 权重恢复后继续更新。AMP Play 与 `TeacherAdapter` 的归一化和 29 维动作均值一致。评测脚本分别验证 368 维和 623 维教师，并确认两个版本的权重交叉加载均被拒绝。原 Stage 2 未运行。 |
 | 评测逻辑 | 14 组 × 2 副本 × 400 步合成轨迹通过，检查种子、摔倒与超时、滑移、动作变化、停车再走、转向角环绕、恢复及三类支撑筛选。 |
 
-### 与 TienKung-Lab 源码的数值对照
+### 前版 AMP 算法与 TienKung-Lab 源码的数值对照
 
 使用可信的本地 TienKung-Lab 仓库（提交 `e09a70b`），从本仓库根目录执行 `python -B -m scripts.tools.compare_tienkung_amp <TienKung-Lab目录>`。脚本直接加载上游判别器、归一化器和 AMPPPO.update。固定 CPU 随机种子 123，使用同一套 G1 网络权重、128 个样本、相同初始统计与 PPO 批次。采样器和仿真接口由固定输入替代，使用默认 20 万专家和 10 万策略缓存容量。
 
@@ -281,7 +305,7 @@ $py = (Get-Command python).Source
 
 ## 8. 训练、续训、回放与评测
 
-[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。指定实际空闲卡。续训只使用同一版 LSGAN 和 WalkandRun 的权重。
+[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。指定实际空闲卡。续训时应核对 `TK24` 目录和 `params/env.yaml`。LSGAN 断点检查没有绑定任务奖励，加载旧版同结构权重会更换优化目标。
 
 ```bash
 # 在仓库根目录执行
@@ -317,8 +341,9 @@ CUDA_VISIBLE_DEVICES="$GPU" PYTHONPATH="$PWD/source/instinctlab:$PWD/source/inst
 ## 9. 实验判断与后续建议
 
 1. **先做云端验收。** 检查 `Step/AMP/valid_fraction`、`task_weighted`、`style_weighted`、`mixed_reward`、`Train/amp_updates` 和 `Train/AMP/replay_size`。`Loss/discriminator_gradient_penalty` 是未乘 10 的梯度项，`Loss/amp_total_loss` 已包括加权梯度项，`Loss/total_loss` 是完整联合损失。确认显存余量和训练吞吐后再安排正式训练。
-2. **用相同的评测协议选择权重。** 14 组各 8 s，3 s 和 5 s 切指令，受推组在 3 s 施加随机水平 0.5 m/s 速度增量。比较初始状态摘要和推扰向量，再看各指令速度 RMSE、摔倒、超时、非有限值、踝部滑移代理、动作差 RMS、停车距离、转向误差和恢复率。评测与滑移惩罚均以竖直力 >10 N 判接触，摆脚奖励使用接触传感器的计时状态。评测报告接触踝质心水平速率，训练惩罚足底中心水平速率平方。新旧路线的奖励公式不同，报告以 `task_reward` 标记当前评测配置及权重，不能用 `task_return` 比较新旧策略。终止后不把重置状态计作成功样本。
+2. **用相同的评测协议选择权重。** 14 组各 8 s，3 s 和 5 s 切指令，受推组在 3 s 施加随机水平 0.5 m/s 速度增量。比较初始状态摘要和推扰向量，再看各指令速度 RMSE、摔倒、超时、非有限值、踝部滑移代理、动作差 RMS、停车距离、转向误差和恢复率。评测以竖直力 >10 N 判接触，训练滑移项以最近 3 次净力模长最大值 >1 N 判接触，二者均使用踝质心水平速率。抬脚奖励使用传感器计时状态。新旧路线的奖励公式不同，报告以 `task_reward` 标记当前评测配置及权重，不能用 `task_return` 比较新旧策略。终止后不把重置状态计作成功样本。
 3. **检查数据覆盖与判别器过拟合。** 原地左转没有持续样本。取消指令门控后，应单独记录侧移和两个方向的原地转向误差。若策略分数长期低于 −1，风格贡献会降到 0。结合回报、支撑时序和跟踪误差判断。
 4. **支撑采样只作候选。** 仅收集前进组 1 s 后、全程存活、水平与偏航误差各 ≤0.2、重力 z <−0.95 且有支撑的时刻。核对左、右、双支撑数量和接触稳定性后再用于后续研究。当前没有实施 Climb58 解耦、过渡、地形扩展、视觉蒸馏或实机部署。
 5. **对照半蹲跳跃。** 观察 `Episode_Reward/foot_clearance_reward/sum`，同时查看评测 `cases.forward.steady` 的单支撑占比、水平速度误差和足滑。有效步中的双脚腾空占比可由 1 减单支撑和双支撑占比得到。对比左右脚是否实际轮换，排查单脚悬摆。相同种子和并行数下使用 `env.rewards.foot_clearance_reward.weight=0.0` 可关闭新增项。
-6. **判断持续屈膝是否改善。** 对相同速度指令下的 Play 导出 `--states`，比较单支撑时支撑侧膝角分布、双膝同时明显弯曲的比例及骨盆高度，结合速度误差和存活率解释。采集过滤会排除失败轨迹。按指南分别减半风格贡献或关闭 RSI，以区分两项改动的影响。
+6. **观察适配参数。** 先核对站立、停车、原地转向和侧移，特别关注脚步过宽、踝力矩饱和、落地冲击和髋部摆动。如需消融，分别改变静止腿姿比例和横向踝距惩罚，命令见指南。
+7. **判断持续屈膝是否改善。** 对相同速度指令下的 Play 导出 `--states`，比较单支撑时支撑侧膝角分布、双膝同时明显弯曲的比例及骨盆高度，结合速度误差和存活率解释。采集过滤会排除失败轨迹。按指南分别减半风格贡献或关闭 RSI，以区分两项改动的影响。

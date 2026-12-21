@@ -1,50 +1,36 @@
-"""Vectorized locomotion-only rewards for the G1 AMP teacher.
+"""Phase-free TienKung-Lab walking terms adapted to Isaac Lab managers.
 
-Use Isaac Lab's wxyz link poses, SI velocities and force sensors. No gait
-clock, reference phase, reset flags or discriminator information is needed.
+Reference: Open-X-Humanoid/TienKung-Lab e09a70b, legged_lab/mdp/rewards.py.
+G1 uses wxyz rotations and pelvis as its root. Quantities here are unweighted
+rates. RewardManager applies the weight and control timestep exactly once.
 """
 
 import torch
 
 
-def _rotate(q, vector, inverse=False):
-    """Rotate batched 3-vectors by unit wxyz quaternions."""
+def _inverse_rotate(q, vector):
+    """Express a world vector in the frame of a unit wxyz quaternion."""
     xyz = q[..., 1:]
     cross = torch.linalg.cross(xyz, vector)
-    w = -q[..., :1] if inverse else q[..., :1]
-    return vector + 2.0 * (w * cross + torch.linalg.cross(xyz, cross))
+    return vector + 2.0 * (torch.linalg.cross(xyz, cross) - q[..., :1] * cross)
 
 
-def _command_size(command):
-    return command[:, :2].norm(dim=-1) + command[:, 2].abs()
-
-
-def track_torso_velocity(env, asset_cfg, command_name, std_xy, std_z):
-    """Track torso velocity with a zero vertical target in the command's pelvis yaw frame."""
-    data = env.scene[asset_cfg.name].data
+def track_lin_vel_xy_yaw_frame_exp(env, command_name, std):
+    """Rotate root COM velocity into the yaw-only frame of the pelvis."""
+    data = env.scene["robot"].data
     cmd = env.command_manager.get_command(command_name)
-    vx, vy, vz = data.body_link_lin_vel_w[:, asset_cfg.body_ids[0]].unbind(-1)
+    vx, vy = data.root_lin_vel_w[:, :2].unbind(-1)
     heading = data.heading_w
     c, s = heading.cos(), heading.sin()
     dx = c * vx + s * vy - cmd[:, 0]
     dy = c * vy - s * vx - cmd[:, 1]
-    return torch.exp(-(dx.square() + dy.square()) / std_xy**2 - vz.square() / std_z**2)
+    return torch.exp(-(dx.square() + dy.square()) / std**2)
 
 
-def track_torso_rotation(env, asset_cfg, command_name, std_yaw, std_tilt):
-    """Keep yaw tracking sharp while allowing natural roll/pitch during walking."""
-    data = env.scene[asset_cfg.name].data
-    torso = asset_cfg.body_ids[0]
-    omega = data.body_link_ang_vel_w[:, torso]
-    local = _rotate(data.body_link_quat_w[:, torso], omega, inverse=True)
-    yaw_error = omega[:, 2] - env.command_manager.get_command(command_name)[:, 2]
-    return torch.exp(-yaw_error.square() / std_yaw**2 - local[:, :2].square().sum(-1) / std_tilt**2)
-
-
-def pelvis_stability(env, std):
-    """Bounded pelvis roll/pitch rate reward. Pure yaw is unconstrained."""
-    omega = env.scene["robot"].data.root_link_ang_vel_b
-    return torch.exp(-omega[:, :2].square().sum(-1) / std**2)
+def track_ang_vel_z_world_exp(env, command_name, std):
+    yaw_rate = env.scene["robot"].data.root_ang_vel_w[:, 2]
+    error = yaw_rate - env.command_manager.get_command(command_name)[:, 2]
+    return torch.exp(-error.square() / std**2)
 
 
 def joint_power(env):
@@ -53,42 +39,74 @@ def joint_power(env):
     return (data.applied_torque * data.joint_vel).norm(dim=-1)
 
 
-def idle_posture(env, asset_cfg, command_name, threshold):
-    """Relax the default-pose prior completely during motion, including pivoting."""
+def action_rate_l2(env):
+    """TienKung's history buffer fills both slots with the first action after reset."""
+    actions = env.action_manager
+    delta = actions.action - actions.prev_action
+    return delta.square().sum(-1).masked_fill(env.amp_first_action, 0.0)
+
+
+def body_orientation_l2(env, asset_cfg):
     data = env.scene[asset_cfg.name].data
-    idle = _command_size(env.command_manager.get_command(command_name)) < threshold
-    delta = data.joint_pos[:, asset_cfg.joint_ids] - data.default_joint_pos[:, asset_cfg.joint_ids]
-    return delta.abs().sum(-1) * idle
+    q = data.body_quat_w[:, asset_cfg.body_ids[0]]
+    return _inverse_rotate(q, data.GRAVITY_VEC_W)[:, :2].square().sum(-1)
 
 
-def foot_slip(env, asset_cfg, sensor_cfg, command_name, command_threshold, contact_threshold):
-    """Squared horizontal speed at the sole centre of each loaded, moving foot.
+def termination_penalty(env):
+    """Exclude timeouts even if a contact triggers on the same step."""
+    return (env.reset_terminated & ~env.reset_time_outs).float()
 
-    Rev10 heel and toe spheres are at x=-0.05 and +0.12 m, bottom z=-0.035 m.
-    Use the velocity of their midpoint, not the ankle COM. The contact sensor
-    reports net force, so upward load is a proxy for ground contact on the plane.
-    """
-    data = env.scene[asset_cfg.name].data
-    forces = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids, 2]
-    velocity = data.body_link_lin_vel_w[:, asset_cfg.body_ids]
-    omega = data.body_link_ang_vel_w[:, asset_cfg.body_ids]
-    offset = torch.zeros_like(velocity)
-    offset[..., 0] = 0.035
-    offset[..., 2] = -0.035
-    lever = _rotate(data.body_link_quat_w[:, asset_cfg.body_ids], offset)
-    sole = velocity + torch.linalg.cross(omega, lever)
-    slip = (sole[..., :2].square().sum(-1) * (forces > contact_threshold)).sum(-1)
-    moving = _command_size(env.command_manager.get_command(command_name)) > command_threshold
-    return slip * moving
+
+def feet_slide(env, asset_cfg, sensor_cfg):
+    """Sum horizontal ankle COM speeds for recent contacts, even at zero command."""
+    history = env.scene.sensors[sensor_cfg.name].data.net_forces_w_history
+    contact = history[:, :, sensor_cfg.body_ids].norm(dim=-1).amax(dim=1) > 1.0
+    velocity = env.scene[asset_cfg.name].data.body_lin_vel_w[:, asset_cfg.body_ids, :2]
+    return (contact * velocity.norm(dim=-1)).sum(-1)
 
 
 def excess_foot_load(env, sensor_cfg, threshold, cap):
-    """Bound the cost of unusually large vertical loads at the two ankles."""
     fz = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids, 2]
     return (fz.norm(dim=-1) - threshold).clamp(min=0.0, max=cap)
 
 
-def feet_too_close(env, asset_cfg, minimum):
-    """Minimum planar separation only. Do not prescribe a fixed step width."""
-    pos = env.scene[asset_cfg.name].data.body_link_pos_w[:, asset_cfg.body_ids, :2]
-    return (minimum - (pos[:, 0] - pos[:, 1]).norm(dim=-1)).clamp_min(0.0)
+def feet_too_near(env, asset_cfg, threshold):
+    pos = env.scene[asset_cfg.name].data.body_pos_w[:, asset_cfg.body_ids]
+    return (threshold - (pos[:, 0] - pos[:, 1]).norm(dim=-1)).clamp_min(0.0)
+
+
+def feet_stumble(env, sensor_cfg):
+    """A lateral impact on either foot counts once per step."""
+    force = env.scene.sensors[sensor_cfg.name].data.net_forces_w[:, sensor_cfg.body_ids]
+    return (force[..., :2].norm(dim=-1) > 5.0 * force[..., 2].abs()).any(dim=-1).float()
+
+
+def idle_posture(env, asset_cfg, command_name, threshold, pose_scale=1.0):
+    """Shape the rest posture without changing reset poses or PD target offsets."""
+    data = env.scene[asset_cfg.name].data
+    cmd = env.command_manager.get_command(command_name)
+    idle = cmd[:, :2].norm(dim=-1) + cmd[:, 2].abs() < threshold
+    target = data.default_joint_pos[:, asset_cfg.joint_ids]
+    if pose_scale != 1.0:
+        target = target * pose_scale
+    delta = data.joint_pos[:, asset_cfg.joint_ids] - target
+    return delta.abs().sum(-1) * idle
+
+
+def joint_action_l1(env, asset_cfg):
+    """Penalize the selected policy outputs before joint target scaling/offset.
+
+    The AMP teacher checks action order against the articulation at startup.
+    TienKung clips these values to ±100. This does not alter G1 control.
+    """
+    return env.action_manager.action[:, asset_cfg.joint_ids].abs().clamp_max(100.0).sum(-1)
+
+
+def feet_y_distance(env, asset_cfg, command_name, minimum, maximum, lateral_threshold, yaw_threshold):
+    """Penalize signed span outside a band. Crossed feet retain a negative span."""
+    data = env.scene[asset_cfg.name].data
+    feet = data.body_pos_w[:, asset_cfg.body_ids]
+    span = _inverse_rotate(data.root_link_quat_w, feet[:, 0] - feet[:, 1])[:, 1]
+    command = env.command_manager.get_command(command_name)
+    straight = (command[:, 1].abs() < lateral_threshold) & (command[:, 2].abs() < yaw_threshold)
+    return (span - span.clamp(minimum, maximum)).abs() * straight
