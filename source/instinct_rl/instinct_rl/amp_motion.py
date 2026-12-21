@@ -16,7 +16,7 @@ import torch
 
 from .amp_features import (
     DEFAULT_MOTION_PATH, DISC_FRAME_DIM, ENDPOINT_BODIES, FRAME_DIM, G1_JOINT_ORDER, MOTION_BUNDLE_PATH,
-    PALM_OFFSETS, _rotate, amp_frame,
+    PALM_OFFSETS, _rotate, amp_frame, training_motion_path,
 )
 
 
@@ -394,16 +394,23 @@ class AmpMotionLibrary:
         return torch.where(torch.isfinite(command).all(dim=1), weight, 0.)
 
 
-def _motion_files(path, *, require_bundle=False):
+def _motion_files(path, *, training_dataset=None):
     bundle = (Path(__file__).resolve().parents[3] / MOTION_BUNDLE_PATH).resolve()
-    if require_bundle and ";" in str(path):
-        raise ValueError("AMP training expects one bundle root containing php/ and WalkandRun/")
+    if training_dataset is not None:
+        if ";" in str(path):
+            raise ValueError("AMP training expects one bundle root. Choose the source with --amp_dataset.")
+        path = training_motion_path(path)
     seen = set()
     for entry in str(path).split(";"):
         if not entry.strip():
             raise ValueError("Empty AMP motion path")
         folder = Path(entry.strip()).expanduser().resolve()
-        if require_bundle or folder == bundle or ((folder / "php").is_dir() and (folder / "WalkandRun").is_dir()):
+        if training_dataset == "walkandrun":
+            # Select before reading files so PHP is neither required nor preloaded.
+            files = sorted((folder / "WalkandRun").glob("*.npz"))
+            if len(files) != 17:
+                raise ValueError(f"Incomplete AMP dataset at {folder}: expected 17 WalkandRun clips.")
+        elif training_dataset == "mixed" or folder == bundle or ((folder / "php").is_dir() and (folder / "WalkandRun").is_dir()):
             # Apply the same completeness check to relocated training bundles.
             php = sorted((folder / "php").glob("*_motion.npz"))
             walk = sorted((folder / "WalkandRun").glob("*.npz"))
@@ -432,8 +439,13 @@ def _motion_files(path, *, require_bundle=False):
             yield file
 
 
-def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu", *, training=False):
-    """Build training tensors from both sources, or audit raw motions without projecting them."""
+def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, device="cpu", *, training=False,
+                     amp_dataset="mixed"):
+    """Use one selected library for expert preloading and RSI, or audit explicit raw paths."""
+    if amp_dataset not in ("mixed", "walkandrun"):
+        raise ValueError(f"Unknown AMP dataset: {amp_dataset!r}")
+    if not training and amp_dataset != "mixed":
+        raise ValueError("Use training=True for dataset selection or pass a raw path for offline audits.")
     if len(joint_names) != 29 or set(joint_names) != set(G1_JOINT_ORDER):
         raise ValueError("Expected a unique permutation of G1 joint names")
     pairs, speeds, labels, sustained, reset_poses, disc_pairs = [], [], [], [], [], []
@@ -441,7 +453,7 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
     if training:
         low, high = _joint_limits(joint_names)
         php_clipped_frames = 0
-    for file in _motion_files(path, require_bundle=training):
+    for file in _motion_files(path, training_dataset=amp_dataset if training else None):
         try:
             kind, fps, pos, quat, joints = _read_clip(file, joint_names)
             if training and kind != file.parent.name.casefold():
@@ -479,7 +491,9 @@ def load_amp_motions(path=DEFAULT_MOTION_PATH, joint_names=G1_JOINT_ORDER, devic
         "histograms": _histograms(np.concatenate(speeds)),
     }
     if training:
-        audit["php_clipped_frames"] = php_clipped_frames
+        audit["amp_dataset"] = amp_dataset
+        if "php" in formats:
+            audit["php_clipped_frames"] = php_clipped_frames
     poses = data.new_tensor(np.concatenate(reset_poses)) if reset_poses else None
     expert = torch.cat(disc_pairs).to(device) if disc_pairs else None
     return AmpMotionLibrary(data, np.concatenate(labels), np.concatenate(sustained), audit,

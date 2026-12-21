@@ -13,7 +13,7 @@ DEFAULT_TASK_LERP = 0.7
 
 
 def training_motion_path(path):
-    """Upgrade the previous WalkandRun-only launch path to its bundle root."""
+    """Normalize legacy paths to the bundle root. The dataset is selected separately."""
     folder = Path(str(path).strip()).expanduser()
     if folder.name.casefold() == "walkandrun" and ";" not in str(path):
         folder = folder.parent
@@ -67,6 +67,10 @@ AMP_POLICY_TERMS = (
     ("base_ang_vel", 3), ("joint_pos_rel", 29), ("joint_vel", 29), ("last_action", 29),
 )
 AMP_POLICY_DIM = sum(width for _, width in AMP_POLICY_TERMS)
+AMP_RUN_NAMES = {
+    "mixed": f"amp_obs{AMP_POLICY_DIM}_scale1_php100_walk17_lsgan",
+    "walkandrun": f"amp_obs{AMP_POLICY_DIM}_scale1_walk17_lsgan",
+}
 
 
 def validate_front_scan(ray_starts):

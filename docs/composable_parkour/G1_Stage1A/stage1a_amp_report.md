@@ -2,7 +2,7 @@
 
 2026-12-21 · Windows 工作区 · [操作指南与完整命令](stage1a_amp.md)
 
-**当前状态**　CmdV4 增加纯后退和纯侧移指令，并在命中参考状态初始化（RSI）时匹配对应方向。沿用 PHP 100 条和 WalkandRun 17 条、50% RSI、适配 G1 的 24 项非周期奖励加原抬脚奖励、原 Actor/Critic 接口及 TienKung-Lab 风格的 LSGAN 和联合 Adam。风格系数 0.3，任务混合权重 0.7，风格贡献每步上限 0.09。可从采用相同 117 条混合库和 TK24 奖励的 CmdV3 断点续训。已验证采样与更新链路，后退、侧移及前进表现需在 Isaac Sim 验证。
+**当前状态**　CmdV4 增加纯后退和纯侧移指令，并在命中参考状态初始化（RSI）时匹配对应方向。新增 `--amp_dataset`，可选 `mixed`（默认，100 条 PHP 加 17 条 WalkandRun）和 `walkandrun`（仅 17 条 WalkandRun）。沿用 50% RSI、适配 G1 的 24 项非周期奖励加原抬脚奖励、原 Actor/Critic 接口及 TienKung-Lab 风格的 LSGAN 和联合 Adam。风格系数 0.3，任务混合权重 0.7，风格贡献每步上限 0.09。可从采用相同 117 条混合库和 TK24 奖励的 CmdV3 断点续训。已验证采样与更新链路，后退、侧移及前进表现需在 Isaac Sim 验证。
 
 ## 1. 基线与文件清单
 
@@ -24,7 +24,8 @@
 | v2、v3 建议继承原 OmniLoco 并沿用 PPO 任务奖励 | 延续用户此前要求，AMP 采用独立环境和奖励配置。原 PPO 使用自己的任务 ID。 |
 | 路线图和两版任务书规定高程 527 维、Actor 623→29，要求可替换原 Stage 2 教师 | 按用户最新澄清保留 `torso_link` 挂点，仅移除躯干后方射线。AMP 高程 272 维、Actor 368→29。原 Stage 2 配置和原 PPO 均保持 623 维。新教师不能直接替换旧权重。 |
 | 前版只训练 WalkandRun | 按用户要求恢复混合库，判别器、专家采样和 RSI 均覆盖 PHP 100 条与 WalkandRun 17 条。数据原件和清单保持不变。 |
-| CmdV3 未给纯后退及纯侧移单独分配概率，RSI 全库均匀抽取 | 按用户要求增加后退和侧移的指令及初始化占比。具体概率、速度分布和三选一匹配由本轮实现确定。判别器专家预载、奖励及评测指令不变。 |
+| CmdV3 未给纯后退及纯侧移单独分配概率，RSI 全库均匀抽取 | 按用户要求增加后退和侧移的指令及初始化占比。具体概率、速度分布和三选一匹配由CmdV4 实现确定。判别器专家预载、奖励及评测指令不变。 |
+| 前版只允许混合库 | 根据用户要求恢复 WalkandRun 单库作为可选实验。数据源同时作用于判别器专家预载与 RSI。保留 CmdV4 的采样、奖励和网络，切换动作库时重新训练。 |
 | Preflight 保留 14 项，前版再加抬脚奖励 | 按用户 12 月 21 日的最新要求，使用天工行走奖励的 24 个非周期项，针对 G1 的关节、足间距、静止腿姿和执行器适配，并保留原抬脚奖励。不添加步态相位。 |
 | v3 初版采用 BCE、log 风格奖励和 134 维帧对 | 用户先指定风格系数 0.15，随后明确选择完整对齐 TienKung 的 0.3 与 0.7。前一系数不再参与任何计算。G1 判别器改用 140 维帧对，移除速度覆盖门控，任务奖励及指令生成仍沿用 G1 配置。 |
 
@@ -49,7 +50,8 @@
 | 新增 | [指令课程](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_commands.py) 和 [课程测试](../../../scripts/tests/test_amp_commands.py) |
 | 新增 | [RSI 重置](../../../source/instinctlab/instinctlab/tasks/locomotion/mdp/amp_rsi.py) 和 [RSI 测试](../../../scripts/tests/test_amp_rsi.py) |
 | 新增 | [最小二乘判别器及在线归一化](../../../source/instinct_rl/instinct_rl/amp_lsgan.py)、[判别器测试](../../../scripts/tests/test_amp_lsgan.py)、[与 TienKung 源码逐项比较](../../../scripts/tools/compare_tienkung_amp.py) |
-| 本轮修改 | `amp_commands.py`、`amp_motion.py`、`amp_rsi.py`、`omni_loco_amp_env_cfg.py`、`omni_loco_amp.py`、`audit_amp_motions.py`、`check_amp_configs.py`、`test_amp_commands.py`、`test_amp_rsi.py`、`test_amp_rewards.py`、`test_omni_loco_amp.py`、动作库 README、指南和本报告。 |
+| 本轮数据源选项 | `train.py`、`cli_args.py`、`check_amp_configs.py`、`audit_amp_motions.py`、`agents/omni_loco_amp_cfg.py`、`amp_features.py`、`amp_motion.py`、`omni_loco_amp.py`、`test_amp_motion.py`、`test_omni_loco_amp.py`、动作库 README、指南和本报告。 |
+| 前版 CmdV4 修改 | `amp_commands.py`、`amp_motion.py`、`amp_rsi.py`、`omni_loco_amp_env_cfg.py`、`omni_loco_amp.py`、`audit_amp_motions.py`、`check_amp_configs.py`、`test_amp_commands.py`、`test_amp_rsi.py`、`test_amp_rewards.py`、`test_omni_loco_amp.py`、动作库 README、指南和本报告。 |
 | 前版混合库修改 | `amp_features.py`、`amp_motion.py`、`omni_loco_amp.py`、`agents/omni_loco_amp_cfg.py`、`audit_amp_motions.py`、`check_amp_configs.py`、`test_amp_motion.py`、`test_amp_rsi.py`、`test_omni_loco_amp.py`、动作库 README、指南和本报告。 |
 | 前版奖励修改 | `omni_loco_amp_env_cfg.py`、`amp_rewards.py`、`check_amp_configs.py`、`test_amp_rewards.py`、指南和本报告。新增[天工与 G1 奖励对照工具](../../../scripts/tools/compare_tienkung_rewards.py)。 |
 | 前版 LSGAN 修改 | `amp_features.py`、`amp_motion.py`、`omni_loco_amp.py`、`omni_loco_amp_env_cfg.py`、`agents/omni_loco_amp_cfg.py`、`check_amp_configs.py`、`audit_amp_motions.py`、`test_amp_motion.py`、`test_omni_loco_amp.py`、指南和本报告。 |
@@ -118,7 +120,7 @@ AMP 独立观测组为 `state(70) + command(3)`。后 3 维只用于指令日志
 
 ## 4. 专家数据和覆盖
 
-当前训练目录为 `data/amp_locomotion`。旧命令显式指定 `WalkandRun` 时，训练入口自动使用父目录。启动检查两个子目录、条数及每条文件的格式，拒绝多路径拼接。显式 `--path` 的离线审计与可视化保留未裁剪的动作。训练预处理只修改内存数据。
+当前训练目录为 `data/amp_locomotion`。旧命令显式指定 `WalkandRun` 时，训练入口自动使用父目录。`--amp_dataset` 决定选择哪些子目录。`mixed` 校验两组数据，`walkandrun` 只检查并读取 17 条 WalkandRun，无需 PHP 目录。两种模式均校验动作格式并拒绝多路径拼接。显式 `--path` 的离线审计与可视化保留未裁剪的动作。训练预处理只修改内存数据。
 
 PHP 的 94 条片段中共 2,606 帧出现踝俯仰或滚转角超出 Rev10 硬限位，共 2,747 个关节值，最大超限约 0.247 rad。重采样后先按 URDF 对 PHP 关节角限幅，再在每条片段内重新计算速度和正向运动学。RSI 与判别器共用限幅后的关节角、角速度，避免在重置时写入不可达姿态。WalkandRun 数据处理保持不变。
 
@@ -173,17 +175,17 @@ PHP 的 94 条片段中共 2,606 帧出现踝俯仰或滚转角超出 Rev10 硬�
 
 上述分层用于覆盖分析和筛选后退、侧移 RSI 候选。审计工具中的旧版 BCE 权重仅供离线分析。训练不按命令对风格项或负样本降权，所有有效的同回合帧对都参与训练。
 
-参照[上游动作加载器](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/rsl_rl/rsl_rl/utils/motion_loader.py)，训练启动时预载 200,000 个专家帧对。117 条片段按等概率抽取。PHP 的理论占比为 100/117 ≈ 85.47%，WalkandRun 约占 14.53%。按片长 T 采样 t=max(0,U×T−0.04)，U 在 [0,1) 均匀分布。对 t 及 t+0.02 s 按上游时间映射做片内线性插值。极短片段限制在本片尾帧。预载不会增加独立原始动作的时长。
+参照[上游动作加载器](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/rsl_rl/rsl_rl/utils/motion_loader.py)，训练启动时预载 200,000 个专家帧对。按所选动作库中各片段等概率抽取。单库每条 1/17，混合库每条 1/117。混合库中PHP 的理论占比为 100/117 ≈ 85.47%，WalkandRun 约占 14.53%。按片长 T 采样 t=max(0,U×T−0.04)，U 在 [0,1) 均匀分布。对 t 及 t+0.02 s 按上游时间映射做片内线性插值。极短片段限制在本片尾帧。预载不会增加独立原始动作的时长。
 
 ## 5. AMP 数据流与损失
 
 ### 训练时的参考状态初始化
 
-1. 训练算法加载 100 条 PHP 和 17 条 WalkandRun，并把同一个动作库交给 AMP 环境。向量包装器探测接口时尚未挂接动作库，Runner 在首次决策前重新重置所有环境，此时 RSI 已生效。Play、评测、原五阶段和风格系数为零的 PPO 对照都不使用 RSI。
-2. 每个重置环境独立按 `env.rsi_probability` 抽取，默认 0.5，支持 0 到 1。命中后读取本次重置的新指令。纯后退、纯左移、纯右移选取同方向的动作，其他指令仍在 78,342 个片内起点中按帧均匀抽取。定时换令时不重置机器人。判别器专家预载独立于 RSI。
+1. 训练算法按 `--amp_dataset` 加载动作，并把同一个动作库交给 AMP 环境。向量包装器探测接口时尚未挂接动作库，Runner 在首次决策前重新重置所有环境，此时 RSI 已生效。Play、评测、原五阶段和风格系数为零的 PPO 对照都不使用 RSI。
+2. 每个重置环境独立按 `env.rsi_probability` 抽取，默认 0.5，支持 0 到 1。命中后读取本次重置的新指令。纯后退、纯左移、纯右移选取同方向的动作，其他指令在所选库的片内起点中（混合库 78,342 个，单库 7,400 个）按帧均匀抽取。定时换令时不重置机器人。判别器专家预载独立于 RSI。
    - 定向候选须在同一片段内连续同类至少 0.4 s，且起点的瞬时骨盆速度在航向系内沿目标轴占优、符号正确。后退 1,245 帧、左移 487 帧、右移 484 帧。随机抽 3 帧，选择与指令平面速度平方误差最小的一帧，不缩放或拼接。若候选池为空，回退到全库均匀抽样。
-   - 约 80% 的 RSI 保留均匀抽样，PHP 预计占全部 RSI 的 0.8 × 70,942/78,342 ≈ 72.44%。按第 4 节平滑速度标签统计，后退、左移、右移的预期占比为定向概率加上全库占比的 80%，即 11.29%、5.52%、5.51%。
-3. 按物理 Rev10 URDF 做腿部正向运动学。每脚四个碰撞球，计算最低球底高度 h。仅将重置骨盆 z 上调 max(0, 0.002 − h) 米，再加环境地面原点高度，保留原有腾空。形状为 78,342 × 5 的附加表存放修正高度与 wxyz，约 1.49 MiB。重置高度修正不参与关节速度和判别器特征计算。
+   - 约 80% 的 RSI 保留均匀抽样。混合库的 PHP 占比约 0.8 × 70,942/78,342 ≈ 72.44%。按第 4 节平滑速度标签，各方向的预期占比为对应定向概率加上所选库中该方向起点占比的 80%。后退、左移、右移在混合库中约为 11.29%、5.52%、5.51%，在单库中约为 23.63%、10.35%、10.39%。单库的 7,400 个起点中分别有 1,261、495、499 个属于这三类。
+3. 按物理 Rev10 URDF 做腿部正向运动学。每脚四个碰撞球，计算最低球底高度 h。仅将重置骨盆 z 上调 max(0, 0.002 − h) 米，再加环境地面原点高度，保留原有腾空。附加表按每个起点存放修正高度与 wxyz，混合库约 1.49 MiB，单库约 0.14 MiB。重置高度修正不参与关节速度和判别器特征计算。
 4. 用随机偏航左乘参考四元数，再将骨盆局部线速度和角速度旋转到世界系。调用 `write_root_link_state_to_sim`，由 Isaac Lab 处理骨盆原点与质心的偏移。按已有的 G1 顺序写入 29 维关节位置和速度。保留原动作映射、终止时帧对过滤及 Actor/Critic 归一化。
 5. `Train/AMP/reset_count`、`rsi_count`、`rsi_fraction` 分别记录本轮重置数、命中数和占比。无重置时占比记 0。同前缀下新增 `rsi_backward_count`、`rsi_side_left_count`、`rsi_side_right_count`，包括均匀抽样时命中对应标签的起点。跨多轮汇总时，各方向计数之和分别除以总 RSI 命中数。
 
@@ -261,18 +263,18 @@ r_total = 0.7 × r_task + (1 − 0.7) × 0.3 × valid × r_style
 
 [行走配置](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/legged_lab/envs/tienkung/walk_cfg.py#L333)与[混合公式](https://github.com/Open-X-Humanoid/TienKung-Lab/blob/e09a70b6b5144ba5d2dca64f891cb093a0c15ee0/rsl_rl/rsl_rl/modules/discriminator.py#L124)对应上述默认值。有效帧对 D=0 时贡献 0.0675，D=1 时达到上限 0.09。任务奖励在环境中积分一次，风格项不再乘 dt。正向任务项合计每步上限从 0.05 缩放到 0.035，终止惩罚由 −4 缩放到 −2.8。超时价值补偿在混合后单独添加。配置风格系数为 0 时保持完整任务奖励，跳过动作库、RSI 和判别器。
 
-保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_TK24_Front_CmdV4_Clearance_RSI`，默认运行名为 `amp_obs368_scale1_php100_walk17_lsgan`。从 CmdV3 续训时记录切换轮次，对照实验应保持起始权重一致。
+保留 20 s 超时和躯干、肩、肘、腕、髋、膝指定刚体非法接触终止，接触阈值 1 N。保留材质、躯干质量、初态随机化和每 10–15 s 水平速度推扰。新版本的训练目录带 `G1OmniLocoAMP_TK24_Front_CmdV4_Clearance_RSI`，默认运行名为 `amp_obs368_scale1_php100_walk17_lsgan`（混合库）或 `amp_obs368_scale1_walk17_lsgan`（单库）。从 CmdV3 续训时记录切换轮次，对照实验应保持起始权重一致。
 
 ## 7. 测试、回归与验证边界
 
-本轮重跑了仓库检查、混合库审计、全部 CPU 测试和 20 轮模拟环境更新。用真实动作库、CPU 替代场景和种子 42 做 100,000 次重置，50,127 次命中 RSI，按动作标签计后退 5,675 次（11.32%）、左移 2,709 次（5.40%）、右移 2,755 次（5.50%）。其中新指令要求定向匹配的 9,976 次均在写回后验证了对应方向的瞬时主速度分量。以下奖励对照、Clip 02 等保留此前验证记录。
+本轮重跑了仓库检查、两种动作库审计、全部 CPU 测试和两种数据源各 20 轮模拟环境更新。用真实混合库、CPU 替代场景和种子 42 做 100,000 次重置，50,127 次命中 RSI，按动作标签计后退 5,675 次（11.32%）、左移 2,709 次（5.40%）、右移 2,755 次（5.50%）。换为 WalkandRun 单库，种子和命中数相同，后退 11,616 次（23.17%）、左移 5,136 次（10.25%）、右移 5,285 次（10.54%）。两种配置下新指令要求定向匹配的 9,976 次均在写回后验证了对应方向的瞬时主速度分量。以下奖励对照、Clip 02 等保留此前验证记录。
 
 - 执行 `python -B -m scripts.tools.compare_tienkung_rewards <可信的 TienKung-Lab 目录>`，读取上游 `e09a70b` 的行走配置和奖励源码。256 组固定种子的合成输入中，24 项里 17 项原始计算相符，最大绝对差约 5.07×10⁻⁷。其余 7 项调整了输入、阈值或公式。共 5 项更改权重，其中 2 项同时更改输入。脚本使用替代的 Isaac Lab 通用函数和配置接口，不比较已移除的 3 项周期奖励或 G1 独有抬脚项。
 - 另用本机 Isaac Lab 2.3.2 的 `configclass`、`SceneEntityCfg`、通用奖励与 `RewardManager` 配合替代场景，加载全部 7,417 帧 WalkandRun 的刚体及关节位姿、速度。25 项均能解析和计算，批量结果有限。接触、力矩、默认角、控制动作和终止等为合成输入，验证范围仅限计算与接口。
 
 | 实际执行 | 结果 |
 | --- | --- |
-| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 151 项通过。旧 WalkandRun 路径自动加载两组数据。训练拒绝缺失来源、多路径、伪装的动作格式、旧 WalkandRun 统计和旧版 BCE 续训。 |
+| Windows `pattern`，Python 3.10.11，PyTorch 2.12.0+cpu | 154 项通过。验证单库无需 PHP，单库的判别器帧对、RSI 姿态和状态张量与混合库中对应的 17 条逐元素一致。训练拒绝所选库不完整、多路径、伪装格式、跨库续训和旧版 BCE 续训。用替代 AppLauncher 检查训练脚本解析，默认、两种显式选项、错误名称和误用于 Baseline 均符合预期。 |
 | 定向 RSI | 覆盖随机偏航、局部重置、方向计数、缺失方向回退、普通指令的均匀抽样与专家预载不变、续训保持首条指令。40,000 次重置的分布回归验证三个方向各自与预期的差值小于 1 个百分点。 |
 | RSI | 验证全部 78,342 个起点关节角及角速度在 Rev10 限位内，核对 70,942 对 PHP 关节角和重新差分的速度。用 WalkandRun 记录的踝姿态独立复算其 7,400 个重置高度，误差小于 3 微米。WalkandRun 帧对与原单库逐元素相等。单测覆盖局部重置、0/0.5/1 概率、无效值、双速度旋转和计数。另载入本机 Isaac Lab 2.3.2 的真实四元数函数与替代场景，7,400 次姿态投影回 67 维特征的最大绝对误差小于 2.39 × 10⁻⁶。种子 42 的 4,096 次抽样中有 2,051 次命中。使用本机 configclass 和替代场景依赖核对了训练与 Play 默认值、字典覆盖和实例隔离。 |
 | 摆脚奖励（前版记录） | 新增 2 项单测，覆盖左右脚互换、传感器索引、相对高度与速度、纯转向、静止、双支撑、双脚腾空和计时未初始化。隔离加载 15 项奖励配置，使用 17 条 WalkandRun 的 7,417 帧位姿与速度验证摆脚项。以两踝高度差超过 2 cm 时较低脚支撑构造模拟计时，前进指令 0.8 m/s 时与独立公式最大差为 0。零指令和全腾空时均为零。NPZ 未提供真实足力，本机缺少 Isaac Sim，尚未实测仿真接触或步态。 |
@@ -285,7 +287,7 @@ r_total = 0.7 × r_task + (1 − 0.7) × 0.3 × valid × r_style
 | 参考和机器人特征 | 用 17 条 WalkandRun 原始动作的刚体姿态和关节速度独立复算全部 7,400 对 140 维特征，与离线重排、差分和正向运动学结果一致。补测片内插值、极短片段、等概率抽片及分块预载。 |
 | 算法边界 | 验证有效与无效帧、超时补偿顺序、指令无门控、回放池绕回、风格只混合一次、零系数、旧格式与数据不匹配拒绝。PPO 单独反传不给 D 产生梯度。 |
 | 指令课程 | 本地 Isaac Lab 2.3.2 真实命令基类配合替代场景，验证初、中、末和超出计划时限，分别为 [5,10]、[3.5,7.5]、[2,5]、[2,5] 秒。显式跨越定时边界，检查同一步局部重置、定时换令、首次采样、统计清零及恢复时限。原生 Runner 存档与读档测试覆盖周期标签与实际步数不一致、480 步接续到 528 步、旧版警告和零风格。 |
-| 真实参考 + 合成向量环境 | 32 个并行输入，每轮 24 步，共 20 轮，每轮 20 次联合更新。测试夹具将两类缓存缩至各 1024 对，使用真实 RSI 采样和模拟写入接口，观测及转移为合成数据。D 和 Actor 参数均变化，梯度、损失、统计有限。混合库末轮 MSE 0.017305，加权梯度惩罚 0.047431，联合损失 −0.022982。另验证保存、同库续训、Play 和教师加载。 |
+| 真实参考 + 合成向量环境 | 32 个并行输入，每轮 24 步，共 20 轮，每轮 20 次联合更新。测试夹具将两类缓存缩至各 1024 对，使用真实 RSI 采样和模拟写入接口，观测及转移为合成数据。D 和 Actor 参数均变化，梯度、损失、统计有限。混合库末轮 MSE 0.017305，加权梯度惩罚 0.047431，联合损失 −0.022982。单库末轮 MSE 0.018189，加权梯度惩罚 0.049347，联合损失 −0.019621。这些数值只验证更新链路。两种配置均验证保存、同库续训、Play 和教师加载。 |
 | 存档与加载 | 368 维 AMP 权重恢复后继续更新。AMP Play 与 `TeacherAdapter` 的归一化和 29 维动作均值一致。评测脚本分别验证 368 维和 623 维教师，并确认两个版本的权重交叉加载均被拒绝。原 Stage 2 未运行。 |
 | 评测逻辑 | 14 组 × 2 副本 × 400 步合成轨迹通过，检查种子、摔倒与超时、滑移、动作变化、停车再走、转向角环绕、恢复及三类支撑筛选。 |
 
@@ -305,7 +307,7 @@ r_total = 0.7 × r_task + (1 − 0.7) × 0.3 × valid × r_style
 
 差异来自在线统计的浮点归并顺序。此次比较只覆盖固定输入的数值计算。G1 使用 29 关节、掌心和踝部坐标，保留 G1 的策略与价值网络、任务奖励、指令课程、RSI 及终止帧过滤。原始机器人、动作分布和仿真环境不同，不能据此推断训练后的步态表现。
 
-复现混合库的 20 轮 CPU 验证可在 Windows PowerShell 中运行以下代码。环境变量仅在子进程中生效。实际单测使用临时权重并在退出后销毁，不形成可部署模型。
+复现两种数据源各自的 20 轮 CPU 验证可在 Windows PowerShell 中运行以下代码。环境变量仅在子进程中生效。实际单测使用临时权重并在退出后销毁，不形成可部署模型。
 
 ```powershell
 $py = (Get-Command python).Source
@@ -316,25 +318,26 @@ $py = (Get-Command python).Source
 
 ## 8. 训练、续训、回放与评测
 
-[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。指定实际空闲卡。续训时应核对 `php100_walk17` 目录和 `params/env.yaml`。旧版单库动作统计不匹配，训练加载器会拒绝续训。LSGAN 断点检查没有绑定任务奖励。 同库同奖励的 CmdV3 可直接续训，首轮即使用 CmdV4 的指令和定向 RSI。
+[操作指南](stage1a_amp.md)包含数据准备、配置检查、32 环境 20 轮冒烟、读档追加 2 轮、隔离目录旧任务短回归及后续 Stage 2 接口。指定实际空闲卡。续训时核对 `params/agent.yaml` 中的 `algorithm.amp_dataset` 和 `params/env.yaml` 中的奖励，重复传入相同的 `--amp_dataset`。新版断点校验数据源和动作统计，旧版没有来源字段的 LSGAN 断点仍检查动作统计。切换数据源应从头训练。同库同奖励的 CmdV3 可直接续训，首轮即使用 CmdV4 的指令和定向 RSI。
 
 ```bash
 # 在仓库根目录执行
 conda activate isaaclab
 MOTIONS="$PWD/data/amp_locomotion"
+DATASET=walkandrun  # 混合库使用 mixed
 TRAIN=Instinct-Unified-OmniLoco-AMP-G1-v0
 PLAY=Instinct-Unified-OmniLoco-AMP-G1-Play-v0
 GPU=0
-AMP_MOTION_DIR="$MOTIONS" python scripts/tools/audit_amp_motions.py
+AMP_MOTION_DIR="$MOTIONS" python scripts/tools/audit_amp_motions.py --amp_dataset "$DATASET"
 
 # 正式训练
 CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
-  --task "$TRAIN" --headless --num_envs 4096 --max_iterations 20500 --seed 42
+  --task "$TRAIN" --amp_dataset "$DATASET" --headless --num_envs 4096 --max_iterations 20500 --seed 42
 
 # 用实际运行目录替换占位符。下列命令按需分别执行。
 RUN="$PWD/logs/instinct_rl/g1_unified_omni_loco_amp/<正式运行目录名>"
 CUDA_VISIBLE_DEVICES="$GPU" AMP_MOTION_DIR="$MOTIONS" bash train.sh \
-  --task "$TRAIN" --headless --num_envs 4096 --resume --max_iterations 1000 \
+  --task "$TRAIN" --amp_dataset "$DATASET" --headless --num_envs 4096 --resume --max_iterations 1000 \
   --load_run "${RUN}$" --checkpoint 'model_20500\.pt$'
 
 CUDA_VISIBLE_DEVICES="$GPU" bash play.sh --task "$PLAY" --num_envs 4 \

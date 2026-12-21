@@ -1,5 +1,6 @@
 """CPU contracts and real runner updates. No physics or trained teacher is implied."""
 
+import argparse
 import ast
 import contextlib
 import copy
@@ -22,9 +23,10 @@ from instinct_rl.algorithms import OmniLocoAmpPPO, PPO
 from instinct_rl.algorithms.omni_loco_amp import _PairReplay
 from instinct_rl.algorithms.heterogeneous_dagger import TeacherAdapter, TeacherSpec
 from instinct_rl.amp_features import (
-    AMP_POLICY_DIM, AMP_POLICY_TERMS, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DISC_FRAME_DIM, G1_JOINT_ORDER,
+    AMP_POLICY_DIM, AMP_POLICY_TERMS, AMP_RUN_NAMES, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DISC_FRAME_DIM, G1_JOINT_ORDER,
     validate_front_scan,
 )
+from scripts.instinct_rl import cli_args
 from scripts.instinct_rl.eval_amp_loco import check_teacher
 from scripts.tests.test_amp_commands import make_term
 from scripts.tests.test_amp_rsi import AmpReferenceReset, ResetScene
@@ -159,6 +161,24 @@ class AmpTests(unittest.TestCase):
         torch.testing.assert_close(replay.data.flatten().sort().values, torch.arange(7., 12.))
         self.assertTrue((replay.sample(50) >= 7).all())
 
+    def test_amp_dataset_config_and_run_name(self):
+        parser = argparse.ArgumentParser()
+        cli_args.add_instinct_rl_args(parser)
+        args = parser.parse_args([])
+        cfg = SimpleNamespace(algorithm=SimpleNamespace(amp_dataset="mixed"), run_name=AMP_RUN_NAMES["mixed"])
+        cli_args.update_instinct_rl_cfg(cfg, args)
+        self.assertEqual(cfg.algorithm.amp_dataset, "mixed")
+        self.assertIn("php100_walk17", cfg.run_name)
+        args.amp_dataset = "walkandrun"
+        cli_args.update_instinct_rl_cfg(cfg, args)
+        self.assertEqual(cfg.algorithm.amp_dataset, "walkandrun")
+        self.assertTrue(cfg.run_name.endswith("_walk17_lsgan"))
+        self.assertNotIn("php", cfg.run_name)
+        args.amp_dataset, args.run_name = "mixed", "custom"
+        cli_args.update_instinct_rl_cfg(cfg, args)
+        self.assertEqual(cfg.algorithm.amp_dataset, "mixed")
+        self.assertEqual(cfg.run_name, "custom")
+
     def test_legacy_walkandrun_path_loads_both_sources_and_checks_resume(self):
         root = ROOT / "data/amp_locomotion"
         cfg = config()
@@ -170,6 +190,19 @@ class AmpTests(unittest.TestCase):
         old_stats = torch.stack(torch.std_mean(old_frames, dim=0, unbiased=False))
         with self.assertRaisesRegex(ValueError, "motion statistics changed"):
             alg.load_state_dict(dict(alg.state_dict(), amp_motion_stats=old_stats))
+        walk_cfg = copy.deepcopy(cfg)
+        walk_cfg["algorithm"]["amp_dataset"] = "walkandrun"
+        walk = OnPolicyRunner(VectorFixture(), walk_cfg).alg
+        self.assertEqual(walk.motions.audit["formats"], {"walkandrun": 17})
+        for target, source in ((alg, walk), (walk, alg)):
+            state = source.state_dict()
+            with self.assertRaisesRegex(ValueError, "--amp_dataset"):
+                target.load_state_dict(state)
+            # Checkpoints saved before --amp_dataset still have motion statistics.
+            del state["amp_dataset"]
+            with self.assertRaisesRegex(ValueError, "motion statistics changed"):
+                target.load_state_dict(state)
+            source.load_state_dict(state)
         for override, error in ((str(root / "php"), "Incomplete AMP bundle"),
                                 (f"{root}/php;{root}/WalkandRun", "one bundle root")):
             cfg["algorithm"]["motion_dir"] = override
@@ -347,13 +380,20 @@ class AmpTests(unittest.TestCase):
         self.assertEqual(alg._returns.count_nonzero(), 0)
 
     def test_real_motions_update_resume_play_teacher(self):
+        self._check_real_motions("mixed", {"php": 100, "walkandrun": 17})
+
+    def test_walkandrun_update_resume_play_teacher(self):
+        self._check_real_motions("walkandrun", {"walkandrun": 17})
+
+    def _check_real_motions(self, dataset, formats):
         iterations = int(os.environ.get("AMP_CPU_SMOKE_ITERS", "1"))
         cfg = config(steps=24)
+        cfg["algorithm"]["amp_dataset"] = dataset
         env = CommandFixture()
         runner = OnPolicyRunner(env, copy.deepcopy(cfg))
         alg = runner.alg
         self.assertIs(env.unwrapped.amp_rsi.motions, alg.motions)
-        self.assertEqual(alg.motions.audit["formats"], {"php": 100, "walkandrun": 17})
+        self.assertEqual(alg.motions.audit["formats"], formats)
         self.assertGreater(env.unwrapped.amp_rsi.selected, 0)
         d0 = next(alg.discriminator.parameters()).detach().clone()
         a0 = next(alg.actor_critic.actor.parameters()).detach().clone()
@@ -379,7 +419,7 @@ class AmpTests(unittest.TestCase):
         self.assertFalse(torch.equal(d0, next(alg.discriminator.parameters())))
         self.assertFalse(torch.equal(a0, next(alg.actor_critic.actor.parameters())))
         if iterations > 1:
-            print(f"CPU fixture x{iterations}: MSE={losses['discriminator_loss'].item():.6f}, "
+            print(f"CPU fixture {dataset} x{iterations}: MSE={losses['discriminator_loss'].item():.6f}, "
                   f"GP x10={10 * losses['discriminator_gradient_penalty'].item():.6f}, "
                   f"joint loss={losses['total_loss'].item():.6f}", file=sys.stderr)
 
@@ -408,6 +448,8 @@ class AmpTests(unittest.TestCase):
             self.assertEqual(resumed.env.term.completed_steps, iterations * 24)
             self.assertEqual(resumed.current_learning_iteration, iterations)
             restored, saved = resumed.alg.state_dict(), alg.state_dict()
+            self.assertEqual(restored.pop("amp_dataset"), dataset)
+            self.assertEqual(saved.pop("amp_dataset"), dataset)
             self.assertEqual(restored.pop("amp_method"), saved.pop("amp_method"))
             self.assertEqual(restored["amp_optimizer_state_dict"].pop("param_groups"),
                              saved["amp_optimizer_state_dict"].pop("param_groups"))

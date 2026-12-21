@@ -150,8 +150,10 @@ def check_configs():
         check.assertEqual(agent.experiment_name, "g1_unified_omni_loco_amp" if task == AMP else "g1_unified_omni_loco")
         check.assertEqual(agent.algorithm.class_name, "OmniLocoAmpPPO" if training_amp else "PPO")
         check.assertEqual(hasattr(agent.algorithm, "motion_dir"), training_amp)
+        check.assertEqual(hasattr(agent.algorithm, "amp_dataset"), training_amp)
         if training_amp:
             check.assertEqual(agent.algorithm.motion_dir, "data/amp_locomotion")
+            check.assertEqual(agent.algorithm.amp_dataset, "mixed")
             check.assertEqual(agent.algorithm.discriminator_reward_coef, 0.3)
             check.assertEqual(agent.algorithm.amp_task_reward_lerp, 0.7)
             check.assertEqual(agent.algorithm.amp_discr_hidden_dims, [1024, 512, 256])

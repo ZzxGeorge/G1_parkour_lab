@@ -16,18 +16,21 @@ from instinct_rl.amp_motion import FPS, load_amp_motions
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
         "--path", help="Explicit offline comparison of a clip or directories separated by semicolons.",
     )
+    source.add_argument("--amp_dataset", type=str.lower, choices=("mixed", "walkandrun"), default="mixed",
+                        help="Audit the same expert and RSI pool as training (default: mixed).")
     parser.add_argument("--json", action="store_true", help="Print the machine-readable audit")
     args = parser.parse_args()
     try:
         path = args.path or training_motion_path(os.environ.get("AMP_MOTION_DIR") or ROOT / DEFAULT_MOTION_PATH)
-        audit = load_amp_motions(path, G1_JOINT_ORDER, training=args.path is None).audit
+        audit = load_amp_motions(path, G1_JOINT_ORDER, training=args.path is None, amp_dataset=args.amp_dataset).audit
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
     audit["sampling_note"] = ("probabilities and command_weights describe legacy BCE sampling only. "
-                              "LSGAN preloads continuous phases from equally weighted PHP and WalkandRun clips.")
+                              "LSGAN preloads continuous phases from equally weighted clips in the selected dataset.")
     if args.json:
         print(json.dumps(audit, indent=2))
         return

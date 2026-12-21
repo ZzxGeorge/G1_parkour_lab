@@ -5,7 +5,7 @@ import os
 from isaaclab.utils import configclass
 
 from instinct_rl.amp_features import (
-    AMP_POLICY_DIM, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DEFAULT_TASK_LERP, training_motion_path,
+    AMP_RUN_NAMES, DEFAULT_MOTION_PATH, DEFAULT_STYLE_COEF, DEFAULT_TASK_LERP, training_motion_path,
 )
 from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
@@ -16,6 +16,7 @@ from .instinct_rl_ppo_cfg import AlgorithmCfg, NormalizersCfg, PolicyCfg
 class OmniLocoAmpAlgorithmCfg(AlgorithmCfg):
     class_name = "OmniLocoAmpPPO"
     motion_dir: str = DEFAULT_MOTION_PATH
+    amp_dataset: str = "mixed"
     discriminator_reward_coef: float = DEFAULT_STYLE_COEF
     amp_task_reward_lerp: float = DEFAULT_TASK_LERP
     amp_discr_hidden_dims: list[int] = [1024, 512, 256]
@@ -45,4 +46,4 @@ class G1OmniLocoAmpRunnerCfg(G1OmniLocoAmpPlayRunnerCfg):
 
     def __post_init__(self):
         self.algorithm.motion_dir = training_motion_path(os.environ.get("AMP_MOTION_DIR") or self.algorithm.motion_dir)
-        self.run_name = f"amp_obs{AMP_POLICY_DIM}_scale1_php100_walk17_lsgan"
+        self.run_name = AMP_RUN_NAMES[self.algorithm.amp_dataset]

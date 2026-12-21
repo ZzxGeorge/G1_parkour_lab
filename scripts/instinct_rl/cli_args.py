@@ -110,6 +110,16 @@ def update_instinct_rl_cfg(agent_cfg: InstinctRlOnPolicyRunnerCfg, args_cli: arg
         agent_cfg.load_run = args_cli.load_run
     if args_cli.checkpoint is not None:
         agent_cfg.load_checkpoint = args_cli.checkpoint
+    if hasattr(getattr(agent_cfg, "algorithm", None), "amp_dataset"):
+        from instinct_rl.amp_features import AMP_RUN_NAMES
+
+        # Apply after Hydra and before naming the run or writing params/agent.yaml.
+        dataset = getattr(args_cli, "amp_dataset", None) or agent_cfg.algorithm.amp_dataset
+        if dataset not in AMP_RUN_NAMES:
+            raise ValueError(f"Unknown AMP dataset {dataset!r}. Choose from {tuple(AMP_RUN_NAMES)}.")
+        agent_cfg.algorithm.amp_dataset = dataset
+        if agent_cfg.run_name in AMP_RUN_NAMES.values():
+            agent_cfg.run_name = AMP_RUN_NAMES[dataset]
     if args_cli.run_name is not None:
         agent_cfg.run_name = args_cli.run_name
     if args_cli.logger is not None:

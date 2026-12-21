@@ -40,7 +40,7 @@ class OmniLocoAmpPPO(PPO):
 
     METHOD = "g1_tienkung_lsgan_v1"
 
-    def __init__(self, *args, motion_dir, discriminator_reward_coef=DEFAULT_STYLE_COEF,
+    def __init__(self, *args, motion_dir, amp_dataset="mixed", discriminator_reward_coef=DEFAULT_STYLE_COEF,
                  amp_task_reward_lerp=DEFAULT_TASK_LERP, amp_discr_hidden_dims=(1024, 512, 256),
                  amp_replay_buffer_size=100_000, amp_num_preload_transitions=200_000,
                  discriminator_gradient_penalty_coef=10.0, optimizer_class_name="Adam", **kwargs):
@@ -56,6 +56,7 @@ class OmniLocoAmpPPO(PPO):
             raise ValueError("G1 LSGAN requires a shared Adam optimizer. Use the new AMP training config.")
         super().__init__(*args, optimizer_class_name=optimizer_class_name, **kwargs)
         self.motion_dir = motion_dir
+        self.amp_dataset = amp_dataset
         self.discriminator_reward_coef = discriminator_reward_coef
         self.amp_task_reward_lerp = amp_task_reward_lerp
         self.discriminator_gradient_penalty_coef = discriminator_gradient_penalty_coef
@@ -85,7 +86,8 @@ class OmniLocoAmpPPO(PPO):
         from instinct_rl.amp_motion import load_amp_motions
 
         self.motion_dir = training_motion_path(self.motion_dir)
-        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device, training=True)
+        self.motions = load_amp_motions(self.motion_dir, G1_JOINT_ORDER, device=self.device,
+                                        training=True, amp_dataset=self.amp_dataset)
         if self._rsi is not None:
             self._rsi.motions = self.motions
         summary = {k: v for k, v in self.motions.audit.items() if k not in ("probabilities", "command_weights")}
@@ -208,7 +210,7 @@ class OmniLocoAmpPPO(PPO):
             # three-group training state separate so inference can load the actor.
             state["amp_optimizer_state_dict"] = state.pop("optimizer_state_dict")
             state.update(amp_method=self.METHOD, discriminator=self.discriminator.state_dict(),
-                         amp_motion_stats=self._motion_stats)
+                         amp_motion_stats=self._motion_stats, amp_dataset=self.amp_dataset)
         if self._commands is not None:
             state["command_curriculum"] = self._commands.curriculum_state_dict()
         return state
@@ -221,9 +223,14 @@ class OmniLocoAmpPPO(PPO):
                 raise ValueError("AMP resume requires the joint Adam optimizer state.")
             if "iter" in state_dict and not {"policy_normalizer_state_dict", "critic_normalizer_state_dict"} <= state_dict.keys():
                 raise ValueError("AMP runner checkpoint is missing policy or critic normalization statistics.")
+            # Older checkpoints only identify their dataset through feature statistics.
+            saved_dataset = state_dict.get("amp_dataset")
+            if saved_dataset is not None and saved_dataset != self.amp_dataset:
+                raise ValueError(f"AMP checkpoint uses --amp_dataset {saved_dataset}, got {self.amp_dataset}. "
+                                 "Use the same dataset to resume or start a new run.")
             saved = state_dict.get("amp_motion_stats")
             if saved is None or not torch.allclose(saved.to(self.device), self._motion_stats, atol=1e-5):
-                raise ValueError("AMP motion statistics changed. Start a fresh PHP + WalkandRun run without --resume.")
+                raise ValueError("AMP motion statistics changed. Check --amp_dataset or start fresh without --resume.")
             self.discriminator.load_state_dict(state_dict["discriminator"])
             state_dict = dict(state_dict, optimizer_state_dict=state_dict["amp_optimizer_state_dict"])
             self.replay.size = self.replay.cursor = 0

@@ -2,9 +2,9 @@
 
 [AMP 行走教师](../../docs/composable_parkour/G1_Stage1A/stage1a_amp.md) 默认使用全部 **117 条** 50 Hz 行走动作，包括 PHP 100 条和 WalkandRun 17 条。共 78,459 帧、78,342 个片内帧对，合计 1,566.84 秒。
 
-训练使用本目录作为 `AMP_MOTION_DIR`。旧命令指定 `WalkandRun/` 时会自动定位到父目录。判别器预载按片段等概率抽样，PHP 预期占 85.47%。
+训练使用本目录作为 `AMP_MOTION_DIR`。旧命令指定 `WalkandRun/` 时会自动定位到父目录。训练与审计都用 `--amp_dataset mixed`（默认）或 `--amp_dataset walkandrun` 选择来源。单库模式只读取 17 条 WalkandRun，共 7,417 帧、7,400 个片内帧对。判别器在所选库中按片段等概率抽样，混合模式下 PHP 预期占 85.47%。
 
-CmdV4 的 RSI 默认以 50% 概率触发。纯后退、纯左移、纯右移分别占重置指令的 10%、5%、5%，命中 RSI 时匹配同方向的持续动作帧。当前三个候选池均来自 WalkandRun。其余 80% 指令仍按全部片内起始帧等概率抽样，PHP 在全部 RSI 中预期占约 72.44%。两种采样都保留片段边界。
+CmdV4 的 RSI 默认以 50% 概率触发。纯后退、纯左移、纯右移分别占重置指令的 10%、5%、5%，命中 RSI 时匹配同方向的持续动作帧。当前三个候选池均来自 WalkandRun。其余 80% 指令仍在所选库中按片内起始帧等概率抽样。混合模式下 PHP 在全部 RSI 中预期占约 72.44%。两种采样都保留片段边界。
 
 PHP 中有 2,606 帧踝关节超出 G1 Rev10 硬限位。训练在内存中限制关节角后再做差分与正向运动学，判别器和 RSI 共用处理结果。原始文件、手动指定路径的离线审计和可视化保留原姿态。
 
@@ -41,6 +41,7 @@ python scripts/tools/visualize_amp_motions.py data/amp_locomotion/php/cfg0003_mo
 ```bash
 (cd data/amp_locomotion && awk -F '\t' 'NR > 1 {print $2 "  " $1}' manifest.tsv | sha256sum -c -)
 python scripts/tools/audit_amp_motions.py
+python scripts/tools/audit_amp_motions.py --amp_dataset walkandrun
 # 显式路径审计原始数据，不执行训练限位处理
 python scripts/tools/audit_amp_motions.py --path data/amp_locomotion
 ```

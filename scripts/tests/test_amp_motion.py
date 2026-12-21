@@ -65,6 +65,11 @@ class AmpMotionTests(unittest.TestCase):
         self.assertEqual(library.disc_pairs.shape, (78342, 140))
         self.assertTrue(torch.isfinite(library.disc_pairs).all())
         self.assertEqual(library._clip_starts[100].item(), 70942)
+        walk = load_amp_motions(root, training=True, amp_dataset="walkandrun")
+        self.assertEqual(walk.audit["formats"], {"walkandrun": 17})
+        self.assertEqual(walk.audit["rsi_candidates"], library.audit["rsi_candidates"])
+        for field in ("pairs", "reset_poses", "disc_pairs"):
+            torch.testing.assert_close(getattr(walk, field), getattr(library, field)[70942:], atol=0, rtol=0)
         torch.testing.assert_close(library.disc_pairs.view(-1, 2, 70)[:, :, :58],
                                    library.pairs.view(-1, 2, 67)[:, :, 9:], atol=0, rtol=0)
         # Select the first and last clip of each source. The continuous preload
@@ -130,6 +135,25 @@ class AmpMotionTests(unittest.TestCase):
         self.assertTrue(torch.isfinite(many).all())
         self.assertAlmostEqual((many == pairs[0]).all(1).float().mean().item(), .5, delta=.02)
 
+    def test_walkandrun_does_not_require_php_or_allow_incomplete_training_data(self):
+        folder = self.path / "WalkandRun"
+        folder.mkdir()
+        for file in amp_motion._motion_files(ROOT / amp_motion.DEFAULT_MOTION_PATH / "WalkandRun"):
+            (folder / file.name).write_bytes(file.read_bytes())
+        self.assertFalse((self.path / "php").exists())
+        lib = load_amp_motions(folder, training=True, amp_dataset="walkandrun")
+        self.assertEqual(lib.audit["formats"], {"walkandrun": 17})
+        self.assertEqual(lib.disc_pairs.shape, (7400, 140))
+        with self.assertRaisesRegex(ValueError, "Incomplete AMP bundle"):
+            load_amp_motions(self.path, training=True)
+        with self.assertRaisesRegex(ValueError, "Unknown AMP dataset"):
+            load_amp_motions(self.path, training=True, amp_dataset="typo")
+        with self.assertRaisesRegex(ValueError, "one bundle root"):
+            load_amp_motions(f"{folder};{folder}", training=True, amp_dataset="walkandrun")
+        (folder / file.name).unlink()
+        with self.assertRaisesRegex(ValueError, "expected 17 WalkandRun"):
+            load_amp_motions(self.path, training=True, amp_dataset="walkandrun")
+
     def test_training_rejects_php_under_a_walkandrun_directory(self):
         folder = self.path / "WalkandRun"
         folder.mkdir()
@@ -138,8 +162,9 @@ class AmpMotionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "100 PHP and 17 WalkandRun"):
             load_amp_motions(self.path, training=True)
         with patch.object(amp_motion, "_motion_files", return_value=[folder / "walk.npz"]):
-            with self.assertRaisesRegex(ValueError, "found php"):
-                load_amp_motions(self.path, training=True)
+            for dataset in ("mixed", "walkandrun"):
+                with self.assertRaisesRegex(ValueError, "found php"):
+                    load_amp_motions(self.path, training=True, amp_dataset=dataset)
 
     def test_php_reordered_left_right_and_robot_frame_match(self):
         # Positive roll, world +Y motion. Gravitational projection and

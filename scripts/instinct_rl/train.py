@@ -30,6 +30,10 @@ parser.add_argument(
     "--logroot", type=str, default=None, help="Override default log root path, typically `log/instinct_rl/`."
 )
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument(
+    "--amp_dataset", type=str.lower, choices=("mixed", "walkandrun"),
+    help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
+)
 parser.add_argument("--init_checkpoint", type=str, default=None,
                     help="Initialize Stage III actor + normalizer from an exact distilled student PT.")
 parser.add_argument(
@@ -62,6 +66,8 @@ stage2_train_tasks = {
 }
 if args_cli.stage2_focus_weight_2x and args_cli.task not in stage2_train_tasks:
     parser.error("--stage2_focus_weight_2x requires a Stage II DAgger training task.")
+if args_cli.amp_dataset is not None and args_cli.task != "Instinct-Unified-OmniLoco-AMP-G1-v0":
+    parser.error("--amp_dataset requires the Instinct-Unified-OmniLoco-AMP-G1-v0 training task.")
 if "LOCAL_RANK" in os.environ:
     args_cli.distributed = True
 
