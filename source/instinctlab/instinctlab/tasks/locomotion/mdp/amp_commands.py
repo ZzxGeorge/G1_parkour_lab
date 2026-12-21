@@ -9,7 +9,7 @@ from isaaclab.utils import configclass
 
 GROUPS = ("stand", "forward", "pivot", "adjust", "mixed", "backward", "side_left", "side_right")
 GROUP_PROBABILITIES = (0.15, 0.20, 0.15, 0.10, 0.20, 0.10, 0.05, 0.05)
-COMMAND_RANGES = ((-0.5, 1.5), (-0.5, 0.5), (-1.5, 1.5))
+COMMAND_RANGES = ((-0.7, 1.5), (-0.7, 0.7), (-1.57, 1.57))
 ADJUST_RANGES = ((-0.3, 0.5), (-0.3, 0.3), (-0.5, 0.5))
 FORWARD_TARGETS = (0.5, 0.8, 1.0)
 
