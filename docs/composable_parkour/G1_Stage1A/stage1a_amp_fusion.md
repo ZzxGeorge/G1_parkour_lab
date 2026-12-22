@@ -1,6 +1,6 @@
 # G1 Stage 1A Fusion 使用说明
 
-[开发报告](stage1a_amp_fusion_report.md) · [完整奖励表](fusion_reward_table.json) · [数据说明](../../../data/amp_fusion/README.md) · [旧 AMP](stage1a_amp.md)
+[开发报告](stage1a_amp_fusion_report.md) · [完整奖励表](fusion_reward_table.json) · [数据说明](../../../data/amp_fusion/README.md) · [旧 AMP](stage1a_amp.md) · [MuJoCo 键盘回放](stage1a_sim2sim.md)
 
 Fusion 在平地训练全向行走教师。训练使用 WR 和 MD，策略只接收当前观测。原五阶段与旧 AMP 保留原来的训练命令、权重路径和日志。以下命令在同一 Bash 终端运行，正式训练由实验负责人决定何时启动。
 

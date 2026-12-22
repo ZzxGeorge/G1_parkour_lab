@@ -1,6 +1,6 @@
 # Composable Parkour · Stage 1A 全向 AMP 行走教师
 
-本阶段只训练 G1 29DoF 平地教师。原五阶段命令见[基线指南](../../training_pipeline.md)，实现细节、数据覆盖、完整奖励表和验证记录见[开发报告](stage1a_amp_report.md)。
+本阶段只训练 G1 29DoF 平地教师。原五阶段命令见[基线指南](../../training_pipeline.md)，实现细节、数据覆盖、完整奖励表和验证记录见[开发报告](stage1a_amp_report.md)。跨仿真器验证见 [MuJoCo 键盘回放](stage1a_sim2sim.md)。
 
 | 路线 | 训练 ID | Play ID | logs/instinct_rl 下的独立目录 |
 | --- | --- | --- | --- |

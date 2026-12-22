@@ -1,0 +1,163 @@
+"""Keyboard and real MuJoCo CPU checks. No display or Isaac installation required."""
+
+from contextlib import redirect_stdout
+import importlib.util
+import io
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from scripts.sim2sim.keyboard import Keyboard
+from scripts.sim2sim.play_mujoco import EXPERIMENTS, latest_checkpoint, run_headless, select_checkpoint
+
+HAS_MUJOCO = importlib.util.find_spec("mujoco") is not None
+if HAS_MUJOCO:
+    import mujoco as mj
+    from scripts.sim2sim.robot import DEFAULT_Q, G1, G1_JOINT_ORDER, build_model
+    from scripts.sim2sim.viewer import _velocity_arrows
+
+
+class ControlsTest(unittest.TestCase):
+    def test_hold_release_stop_and_turn(self):
+        keys = Keyboard()
+        for key in "WAQ":
+            keys.press(key)
+        np.testing.assert_allclose(keys.command(), [.5, .5, 1.])
+        keys.press("S")
+        np.testing.assert_allclose(keys.command(), [0., .5, 1.])
+        keys.release("W")
+        keys.press("3")
+        np.testing.assert_allclose(keys.command(), [-.7, .7, 1.])
+        keys.press("SPACE")
+        np.testing.assert_allclose(keys.command(), 0.)
+        for key in "1DE":
+            keys.press(key)
+        np.testing.assert_allclose(keys.command(), [0., -.3, -1.])
+        keys.press("P")
+        keys.press("W")
+        np.testing.assert_allclose(keys.command(), 0.)
+        self.assertTrue(keys.paused)
+        keys.press("R")
+        self.assertTrue(keys.reset)
+        self.assertFalse(keys.paused)
+        np.testing.assert_allclose(keys.command(), 0.)
+
+    def test_checkpoint_selection(self):
+        with tempfile.TemporaryDirectory() as temp:
+            logs = Path(temp)
+            for name in EXPERIMENTS:
+                run = logs / name / "run_1"
+                run.mkdir(parents=True)
+                for model in ("model_999.pt", "model_1000.pt", "model_last.pt", "model_2000.pt.tmp"):
+                    (run / model).touch()
+                self.assertEqual(latest_checkpoint(run), run / "model_1000.pt")
+                self.assertEqual(select_checkpoint(run), (run / "model_1000.pt").resolve())
+                self.assertEqual(select_checkpoint(run / "model_999.pt"), (run / "model_999.pt").resolve())
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="2"), \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(select_checkpoint(None, logs), logs / EXPERIMENTS[1] / "run_1" / "model_1000.pt")
+            with self.assertRaises(FileNotFoundError):
+                select_checkpoint(logs)
+
+
+@unittest.skipUnless(HAS_MUJOCO, "Install scripts/sim2sim/requirements.txt for MuJoCo checks")
+class PhysicsTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.model = build_model()
+
+    def setUp(self):
+        self.g = G1(self.model)
+
+    def test_pose_and_observation(self):
+        g = self.g
+        np.testing.assert_allclose(g.position, [0., 0., .7585])
+        obs = g.observe([.5, -.1, .2])
+        self.assertEqual(obs.shape, (368,))
+        np.testing.assert_allclose(obs[:272], .3025, atol=1.e-6)
+        np.testing.assert_allclose(obs[272:278], [.5, -.1, .2, 0., 0., -1.])
+        np.testing.assert_allclose(obs[278:], 0.)
+        self.assertFalse(np.array_equal(g.q, np.arange(7, 36)))
+        self.assertEqual(g.data.ncon, 0)
+        self.assertAlmostEqual(g.data.qpos[self.model.joint("left_knee_joint").qposadr[0]], .669)
+        self.assertAlmostEqual(g.data.qpos[self.model.joint("right_shoulder_roll_joint").qposadr[0]], -.2)
+
+    def test_heading_velocity_joint_mapping_and_torso_scan(self):
+        g = self.g
+        d = g.data
+        # World yaw pi/2 followed by local roll pi/3.
+        c, s = np.cos(np.pi / 6), np.sin(np.pi / 6)
+        d.qpos[3:7] = np.array([c, s, s, c]) / np.sqrt(2.)
+        d.qvel[:6] = [1., 2., 3., .1, .2, .3]
+        knee = self.model.joint("right_knee_joint")
+        d.qpos[knee.qposadr[0]] += .05
+        d.qvel[knee.dofadr[0]] = -.9
+        mj.mj_forward(self.model, d)
+        obs = g.observe([0., 0., 0.])
+        np.testing.assert_allclose(obs[:272], .7585 + .044 * .5 - .5, atol=1.e-6)
+        np.testing.assert_allclose(obs[275:281], [0., -np.sqrt(.75), -.5, .1, .2, .3], atol=1.e-6)
+        np.testing.assert_allclose(g.velocity(), [2., -1., np.sqrt(.75) * .2 + .15])
+        i = G1_JOINT_ORDER.index("right_knee_joint")
+        self.assertAlmostEqual(obs[281 + i], .05)
+        self.assertAlmostEqual(obs[310 + i], -.9)
+
+    def test_drives_step_and_reset(self):
+        g = self.g
+        m = self.model
+        self.assertAlmostEqual(m.opt.timestep, .005)
+        for name, armature, limit in (("left_ankle_pitch_joint", .00721945, 50.),
+                                       ("waist_roll_joint", .00721945, 50.),
+                                       ("right_wrist_pitch_joint", .00425, 5.),
+                                       ("left_knee_joint", .025101925, 139.)):
+            a, j = m.actuator(name).id, m.joint(name).id
+            self.assertAlmostEqual(m.dof_armature[m.jnt_dofadr[j]], armature)
+            self.assertAlmostEqual(m.actuator_gainprm[a, 0], armature * (20 * np.pi)**2)
+            self.assertAlmostEqual(m.actuator_biasprm[a, 2], -4 * armature * 20 * np.pi)
+            np.testing.assert_allclose(m.actuator_forcerange[a], [-limit, limit])
+            np.testing.assert_allclose(m.jnt_actfrcrange[j], [-limit, limit])
+        action = np.linspace(-.01, .01, 29, dtype=np.float32)
+        g.step(action)
+        self.assertAlmostEqual(g.data.time, .02)
+        np.testing.assert_allclose(g.data.ctrl[g.drives], DEFAULT_Q + action)
+        np.testing.assert_array_equal(g.observe([0., 0., 0.])[-29:], action)
+        self.assertGreater(g.data.ncon, 0)
+        with self.assertRaises(ValueError):
+            g.step(np.full(29, np.nan))
+        g.reset()
+        self.assertEqual(g.data.time, 0.)
+        np.testing.assert_allclose(g.last_action, 0.)
+
+    def test_arrow_geometry_without_gl(self):
+        scene = mj.MjvScene(self.model, maxgeom=10)
+        _velocity_arrows(scene, self.g, np.array([.5, 0., 0.]), np.array([0., -.3, 0.]))
+        self.assertEqual(scene.ngeom, 2)
+        green, blue = scene.geoms[:2]
+        self.assertEqual(green.type, mj.mjtGeom.mjGEOM_ARROW)
+        np.testing.assert_allclose([green.size[2], blue.size[2]], [.25, .15])
+        np.testing.assert_allclose(green.mat.reshape(3, 3)[:, 2], [1., 0., 0.], atol=1.e-6)
+        np.testing.assert_allclose(blue.mat.reshape(3, 3)[:, 2], [0., -1., 0.], atol=1.e-6)
+        _velocity_arrows(scene, self.g, np.zeros(3), np.zeros(3))
+        self.assertEqual(scene.ngeom, 2)
+
+    def test_headless_warmup_and_fall(self):
+        commands = []
+
+        def policy(obs):
+            commands.append(obs[272:275])
+            return np.zeros(29)
+
+        command = np.array([-.4, .3, .2])
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(run_headless(self.g, policy, command, .06, .04), 0)
+            np.testing.assert_allclose(commands, np.vstack([np.zeros((2, 3)), np.tile(command, (3, 1))]))
+            self.g.data.qpos[2] = .25
+            mj.mj_forward(self.model, self.g.data)
+            self.assertTrue(self.g.fallen)
+            self.assertEqual(run_headless(self.g, policy, command, .1, 0.), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
