@@ -15,7 +15,7 @@ if __package__ in (None, ""):
     __package__ = "sim2sim"
 
 from . import ROOT
-from .keyboard import Keyboard
+from .keyboard import MAX_LIMITS, MAX_REVERSE, Keyboard
 from .policy import load_policy
 
 
@@ -90,8 +90,8 @@ def run_headless(robot, policy, command, seconds, warmup):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", type=Path, help="Native model_N.pt or one run directory. Omit for a menu.")
-    parser.add_argument("--speed", type=float, default=.5, help="Keyboard speed in m/s (default 0.5).")
-    parser.add_argument("--yaw-rate", type=float, default=1., help="Keyboard yaw rate in rad/s (default 1).")
+    parser.add_argument("--speed", type=float, default=.5, help="Initial X/Y command limits in m/s (default 0.5).")
+    parser.add_argument("--yaw-rate", type=float, default=1., help="Initial yaw limit in rad/s (default 1).")
     parser.add_argument("--friction", type=float, default=.6, help="Ground and robot sliding friction (default 0.6).")
     parser.add_argument("--headless", action="store_true", help="Run a finite check without a window or keyboard.")
     parser.add_argument("--command", type=float, nargs=3, metavar=("VX", "VY", "WZ"), help="Headless [m/s, m/s, rad/s].")
@@ -105,7 +105,7 @@ def main():
     if not (np.isfinite(seconds) and seconds > 0. and np.isfinite(warmup) and warmup >= 0.):
         parser.error("Use finite --seconds > 0 and --warmup >= 0.")
     vx, vy, wz = args.command or (0., 0., 0.)
-    if not (-.7 <= vx <= 1.5 and abs(vy) <= .7 and abs(wz) <= 1.57):
+    if not (-MAX_REVERSE <= vx <= MAX_LIMITS[0] and abs(vy) <= MAX_LIMITS[1] and abs(wz) <= MAX_LIMITS[2]):
         parser.error("Command outside Stage 1A limits: vx [-0.7,1.5], vy +/-0.7, wz +/-1.57.")
     command = np.array([vx, vy, wz], dtype=np.float32)
     if args.headless:
@@ -121,7 +121,7 @@ def main():
         if args.headless:
             return run_headless(robot, policy, command, seconds, warmup)
         from .viewer import run_viewer
-        print("Hold W/S, A/D, Q/E. Space stop, P pause, R reset, Esc quit.")
+        print("Hold W/S, A/D, Q/E. L speed limits, Space stop, P pause, R reset, Esc quit.")
         run_viewer(robot, policy, keyboard)
         return 0
     except ImportError as exc:

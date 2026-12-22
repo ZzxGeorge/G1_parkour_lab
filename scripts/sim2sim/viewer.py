@@ -6,16 +6,19 @@ import glfw
 import mujoco as mj
 import numpy as np
 
+from .limits_panel import HEIGHT, WIDTH, LimitsPanel
 from .robot import DT
 
 
 _KEYS = {getattr(glfw, "KEY_" + key): key for key in (*"WSADQERP123", "SPACE")}
 
 
-def _bind_controls(window, keyboard, camera):
+def _bind_controls(window, keyboard, camera, panel):
     def on_key(win, key, scancode, action, mods):
         if key == glfw.KEY_ESCAPE and action == glfw.PRESS:
-            glfw.set_window_should_close(win, True)
+            glfw.set_window_should_close(window, True)
+        elif key == glfw.KEY_L and action == glfw.PRESS:
+            panel.toggle()
         elif key in _KEYS:
             if action == glfw.PRESS:
                 keyboard.press(_KEYS[key])
@@ -24,8 +27,10 @@ def _bind_controls(window, keyboard, camera):
 
     def on_focus(win, focused):
         if not focused:
+            # GLFW releases held keys when focus changes. Don't leave a stale
+            # command or a mouse drag active in the other window.
             keyboard.press("SPACE")
-            keyboard.paused = True
+            panel.drag = None
 
     def on_scroll(win, dx, dy):
         camera.distance = np.clip(camera.distance * np.exp(-.1 * dy), .6, 12.)
@@ -39,10 +44,38 @@ def _bind_controls(window, keyboard, camera):
             camera.elevation = np.clip(camera.elevation - .3 * (y - previous[1]), -89., -2.)
         previous = (x, y)
 
-    glfw.set_key_callback(window, on_key)
-    glfw.set_window_focus_callback(window, on_focus)
+    for target in (window, panel.window):
+        glfw.set_key_callback(target, on_key)
+        glfw.set_window_focus_callback(target, on_focus)
     glfw.set_scroll_callback(window, on_scroll)
     glfw.set_cursor_pos_callback(window, on_move)
+
+
+def _poll_controls(window, keyboard, panel):
+    glfw.poll_events()
+    if glfw.window_should_close(panel.window):
+        glfw.set_window_should_close(panel.window, False)
+        panel.toggle()
+    # Check the pair after all queued focus events so switching windows
+    # does not pause the simulation. Alt-Tab still stops and pauses it.
+    if not any(glfw.get_window_attrib(win, glfw.FOCUSED) for win in (window, panel.window)):
+        keyboard.press("SPACE")
+        keyboard.paused = True
+
+
+def _window_layout():
+    # Wayland compositors position their own windows.
+    if hasattr(glfw, "get_platform") and glfw.get_platform() == glfw.PLATFORM_WAYLAND:
+        return 1280, 800, None
+    monitor = glfw.get_primary_monitor()
+    if not monitor or not hasattr(glfw, "get_monitor_workarea"):
+        return 1280, 800, None
+    x, y, w, h = glfw.get_monitor_workarea(monitor)
+    width = min(1280, max(640, w - WIDTH - 64))
+    height = min(800, max(440, h - 78))
+    left = x + max(0, (w - width - WIDTH - 32) // 2)
+    top = y + max(40, (h - max(height, HEIGHT)) // 2)
+    return width, height, (left, top, min(left + width + 32, x + w - WIDTH - 10))
 
 
 def _velocity_arrows(scene, robot, command, measured):
@@ -70,12 +103,14 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
     _velocity_arrows(scene, robot, command, measured)
     mj.mjr_render(rect, scene, context)
     status = "FALLEN - R to reset" if robot.fallen else ("PAUSED - P to resume" if keyboard.paused else "RUNNING")
-    info = (f"G1    {status}    {robot.data.time:.1f} s    speed {keyboard.speed:.2f} m/s\n"
+    x, y, yaw = keyboard.limits
+    info = (f"G1    {status}    {robot.data.time:.1f} s\n"
+            f"Limits    X {x:.2f}    Y {y:.2f}    Z yaw {yaw:.2f}\n"
             "Heading frame    vx    vy    yaw rate  (m/s, m/s, rad/s)\n"
             f"Target  (green)    {command[0]:+.2f}    {command[1]:+.2f}    {command[2]:+.2f}\n"
             f"Actual  (blue)      {measured[0]:+.2f}    {measured[1]:+.2f}    {measured[2]:+.2f}")
-    help_text = ("W/S forward/back    A/D strafe    Q/E turn    1/2/3 speed\n"
-                 "Space stop    P pause    R reset    Esc quit    Drag orbit    Scroll zoom")
+    help_text = ("W/S forward/back    A/D strafe    Q/E turn    1/2/3 presets\n"
+                 "L limits    Space stop    P pause    R reset    Esc quit")
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPLEFT, rect, info, "", context)
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_BOTTOMLEFT, rect, help_text, "", context)
     glfw.swap_buffers(window)
@@ -85,9 +120,10 @@ def run_viewer(robot, policy, keyboard):
     error = "Cannot open a GLFW window. Use a graphical desktop with OpenGL (DISPLAY on Linux) or --headless."
     if not glfw.init():
         raise RuntimeError(error)
-    window = context = None
+    window = context = panel = None
     try:
-        window = glfw.create_window(1280, 800, "G1 | Stage 1A | MuJoCo", None, None)
+        width, height, position = _window_layout()
+        window = glfw.create_window(width, height, "G1 | Stage 1A | MuJoCo", None, None)
         if not window:
             raise RuntimeError(error)
         glfw.make_context_current(window)
@@ -95,13 +131,21 @@ def run_viewer(robot, policy, keyboard):
         camera = mj.MjvCamera()
         mj.mjv_defaultCamera(camera)
         camera.distance, camera.azimuth, camera.elevation = 3., 55., -13.
-        _bind_controls(window, keyboard, camera)
+        panel = LimitsPanel(window, keyboard)
+        if position is not None:
+            left, top, panel_left = position
+            glfw.set_window_pos(window, left, top)
+            glfw.set_window_pos(panel.window, panel_left, top)
+        _bind_controls(window, keyboard, camera, panel)
         scene = mj.MjvScene(robot.model, maxgeom=500)
         option = mj.MjvOption()
-        context = mj.MjrContext(robot.model, mj.mjtFontScale.mjFONTSCALE_150)
+        scale = mj.mjtFontScale.mjFONTSCALE_150 if width >= 1000 else mj.mjtFontScale.mjFONTSCALE_100
+        context = mj.MjrContext(robot.model, scale)
         deadline = time.perf_counter()
         while not glfw.window_should_close(window):
-            glfw.poll_events()
+            _poll_controls(window, keyboard, panel)
+            if glfw.window_should_close(window):
+                break
             if keyboard.reset:
                 robot.reset()
                 keyboard.reset = False
@@ -109,10 +153,13 @@ def run_viewer(robot, policy, keyboard):
             if not keyboard.paused and not robot.fallen:
                 robot.step(policy(robot.observe(command)))
             _draw(window, robot, camera, scene, option, context, keyboard, command)
+            panel.draw()
             # Keep the policy timestep fixed even when remote rendering is slow.
             deadline = max(deadline + DT, time.perf_counter())
             time.sleep(max(0., deadline - time.perf_counter()))
     finally:
+        if panel is not None:
+            panel.close()
         if context is not None:
             context.free()
         if window:

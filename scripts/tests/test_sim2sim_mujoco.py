@@ -6,7 +6,7 @@ import io
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
@@ -15,12 +15,35 @@ from scripts.sim2sim.play_mujoco import EXPERIMENTS, latest_checkpoint, run_head
 
 HAS_MUJOCO = importlib.util.find_spec("mujoco") is not None
 if HAS_MUJOCO:
+    import glfw
     import mujoco as mj
+    from scripts.sim2sim.limits_panel import HEIGHT, WIDTH, LimitsPanel
     from scripts.sim2sim.robot import DEFAULT_Q, G1, G1_JOINT_ORDER, build_model
-    from scripts.sim2sim.viewer import _velocity_arrows
+    from scripts.sim2sim.viewer import _bind_controls, _poll_controls, _velocity_arrows
 
 
 class ControlsTest(unittest.TestCase):
+    def test_independent_live_limits_and_presets(self):
+        keys = Keyboard(.4, .8)
+        for key in "WAQ":
+            keys.press(key)
+        for index, value in enumerate((1.3, .2, 0.)):
+            keys.set_limit(index, value)
+        np.testing.assert_allclose(keys.command(), [1.3, .2, 0.])
+        keys.release("W")
+        keys.press("S")
+        keys.set_limit(1, -1.)
+        keys.set_limit(2, 3.)
+        np.testing.assert_allclose(keys.command(), [-.7, 0., 1.57])
+        keys.press("3")
+        np.testing.assert_allclose(keys.limits, [1., .7, 1.57])
+        keys.press("R")
+        np.testing.assert_allclose(keys.limits, [1., .7, 1.57])
+        keys.restore_limits()
+        np.testing.assert_allclose(keys.limits, [.4, .4, .8])
+        with self.assertRaises(ValueError):
+            keys.set_limit(0, np.nan)
+
     def test_hold_release_stop_and_turn(self):
         keys = Keyboard()
         for key in "WAQ":
@@ -61,6 +84,83 @@ class ControlsTest(unittest.TestCase):
                 self.assertEqual(select_checkpoint(None, logs), logs / EXPERIMENTS[1] / "run_1" / "model_1000.pt")
             with self.assertRaises(FileNotFoundError):
                 select_checkpoint(logs)
+
+
+@unittest.skipUnless(HAS_MUJOCO, "Install scripts/sim2sim/requirements.txt for panel checks")
+class PanelTest(unittest.TestCase):
+    def setUp(self):
+        self.keys = Keyboard()
+        self.main = object()
+        # Use the real GLFW constants and MuJoCo rectangles with no display.
+        callbacks = ("window_hint default_window_hints create_window make_context_current swap_interval "
+                     "set_mouse_button_callback set_cursor_pos_callback set_scroll_callback set_window_refresh_callback "
+                     "set_key_callback set_window_focus_callback get_cursor_pos get_window_attrib get_framebuffer_size "
+                     "swap_buffers poll_events window_should_close set_window_should_close focus_window "
+                     "hide_window show_window destroy_window")
+        mocks = patch.multiple(glfw, **{name: MagicMock() for name in callbacks.split()})
+        mocks.start()
+        self.addCleanup(mocks.stop)
+        glfw.get_cursor_pos.return_value = (0, 0)
+        glfw.window_should_close.return_value = False
+        with patch.object(mj, "MjrContext"):
+            self.panel = LimitsPanel(self.main, self.keys)
+        self.addCleanup(self.panel.close)
+        self.win = self.panel.window
+        _bind_controls(self.main, self.keys, mj.MjvCamera(), self.panel)
+        self.key = glfw.set_key_callback.call_args.args[1]
+
+    def test_drag_scroll_restore_while_driving(self):
+        self.key(self.win, glfw.KEY_W, 0, glfw.PRESS, 0)
+        glfw.get_cursor_pos.return_value = (190, 110)
+        click = glfw.set_mouse_button_callback.call_args.args[1]
+        click(self.win, glfw.MOUSE_BUTTON_LEFT, glfw.PRESS, 0)
+        np.testing.assert_allclose(self.keys.command(), [.75, 0., 0.])
+        self.panel._move(self.win, WIDTH + 50, 110)
+        np.testing.assert_allclose(self.keys.command(), [1.5, 0., 0.])
+        click(self.win, glfw.MOUSE_BUTTON_LEFT, glfw.RELEASE, 0)
+        self.panel._move(self.win, 24, 110)
+        glfw.get_cursor_pos.return_value = (120, 204)
+        self.panel._scroll(self.win, 0, -1)
+        np.testing.assert_allclose(self.keys.limits, [1.5, .49, 1.])
+        glfw.get_cursor_pos.return_value = (24, 298)
+        click(self.win, glfw.MOUSE_BUTTON_LEFT, glfw.PRESS, 0)
+        np.testing.assert_allclose(self.keys.limits, [1.5, .49, 0.])
+        glfw.get_cursor_pos.return_value = (WIDTH - 65, 30)
+        click(self.win, glfw.MOUSE_BUTTON_LEFT, glfw.PRESS, 0)
+        np.testing.assert_allclose(self.keys.limits, [.5, .5, 1.])
+
+    def test_switch_focus_close_reopen_and_pause(self):
+        self.keys.press("A")
+        self.panel.drag = 1
+        glfw.set_window_focus_callback.call_args.args[1](self.main, False)
+        glfw.get_window_attrib.side_effect = lambda win, attr: win is self.win
+        _poll_controls(self.main, self.keys, self.panel)
+        self.assertFalse(self.keys.paused)
+        self.assertIsNone(self.panel.drag)
+        np.testing.assert_allclose(self.keys.command(), 0.)
+        glfw.window_should_close.return_value = True
+        _poll_controls(self.main, self.keys, self.panel)
+        glfw.hide_window.assert_called_once_with(self.win)
+        glfw.set_window_should_close.assert_called_once_with(self.win, False)
+        glfw.get_window_attrib.side_effect = None
+        glfw.get_window_attrib.return_value = False
+        self.key(self.main, glfw.KEY_L, 0, glfw.PRESS, 0)
+        glfw.show_window.assert_called_once_with(self.win)
+        glfw.window_should_close.return_value = False
+        _poll_controls(self.main, self.keys, self.panel)
+        self.assertTrue(self.keys.paused)
+
+    def test_panel_redraw_and_context_restore(self):
+        glfw.get_framebuffer_size.return_value = (2 * WIDTH, 2 * HEIGHT)
+        with patch.object(mj, "mjr_rectangle") as rect, patch.object(mj, "mjr_label") as label:
+            self.panel.draw()
+            self.panel.draw()
+            glfw.swap_buffers.assert_called_once_with(self.win)
+            self.assertEqual(rect.call_args_list[0].args[0].width, 2 * WIDTH)
+            self.keys.set_limit(2, 1.31)
+            self.panel.draw()
+            self.assertIn("1.31 rad/s", [c.args[2] for c in label.call_args_list])
+            glfw.make_context_current.assert_called_with(self.main)
 
 
 @unittest.skipUnless(HAS_MUJOCO, "Install scripts/sim2sim/requirements.txt for MuJoCo checks")
