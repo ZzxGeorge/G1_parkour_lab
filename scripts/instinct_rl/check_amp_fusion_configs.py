@@ -106,7 +106,17 @@ def check_configs():
     check.assertEqual(tuple(endpoints.body_names), module.ENDPOINT_BODIES)
     table = reward_table(legacy.rewards, train.rewards)
     check.assertEqual({name: row["fusion"]["weight"] for name, row in table.items() if row["changed"]},
-                      {"track_lin_vel_xy_exp": 1.5, "flight_low_speed": -1., "foot_clearance_reward": 0.})
+                      {"track_lin_vel_xy_exp": 1.5, "feet_slide": -.30, "flight_low_speed": -1.,
+                       "foot_clearance_reward": 0., "foot_clearance": -1.})
+    check.assertEqual(legacy.rewards.feet_slide.weight, -.25)
+    check.assertEqual(legacy.rewards.foot_clearance_reward.weight, .5)
+    check.assertIs(train.rewards.feet_slide.func, legacy.rewards.feet_slide.func)
+    check.assertIs(train.rewards.foot_clearance.func, module.fusion_rewards.feet_clearance)
+    params = train.rewards.foot_clearance.params
+    check.assertEqual(params["command_name"], "base_velocity")
+    check.assertEqual((params["target_height"], params["command_threshold"]), (.10, .10))
+    check.assertEqual(tuple(params["site_offset"]), (.04, 0., -.035))
+    check.assertEqual(params["asset_cfg"].body_names, ["left_ankle_roll_link", "right_ankle_roll_link"])
 
     # Reverse the creation order after mutating nested options on existing instances.
     expected = snapshot((train, runner))

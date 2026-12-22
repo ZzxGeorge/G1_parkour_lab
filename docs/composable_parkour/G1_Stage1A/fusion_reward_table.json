@@ -242,9 +242,9 @@
             "preserve_order": true
           }
         },
-        "weight": -0.25
+        "weight": -0.3
       },
-      "changed": false
+      "changed": true
     },
     "feet_force": {
       "amp": {
@@ -702,6 +702,32 @@
           "tanh_mult": 2.0
         },
         "weight": 0.0
+      },
+      "changed": true
+    },
+    "foot_clearance": {
+      "amp": null,
+      "fusion": {
+        "func": "feet_clearance",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "command_name": "base_velocity",
+          "target_height": 0.1,
+          "command_threshold": 0.1,
+          "site_offset": [
+            0.04,
+            0.0,
+            -0.035
+          ]
+        },
+        "weight": -1.0
       },
       "changed": true
     },

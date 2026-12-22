@@ -59,14 +59,21 @@ class FusionObservationsCfg(AmpPlayObservationsCfg):
 
 @configclass
 class FusionRewardsCfg(G1OmniLocoAmpRewardsCfg):
-    """Only these three terms differ from the independent CmdV4 task."""
+    """Override only Fusion tracking and foot terms, leaving CmdV4 intact."""
 
     track_lin_vel_xy_exp = RewTerm(
         func=fusion_rewards.dual_speed_tracking, weight=1.5,
         params={"command_name": "base_velocity", "narrow_std": .35, "broad_std": .50},
     )
-    # Retain the old term as an explicit ablation, disabled by default.
+    feet_slide = G1OmniLocoAmpRewardsCfg().feet_slide.replace(weight=-.30)
+    # The old positive single-support bonus stays off. The new negative term
+    # uses the G1 left_foot/right_foot sites from unitree_rl_mjlab's g1.xml.
     foot_clearance_reward = G1OmniLocoAmpRewardsCfg().foot_clearance_reward.replace(weight=0.)
+    foot_clearance = RewTerm(
+        func=fusion_rewards.feet_clearance, weight=-1.,
+        params={"asset_cfg": _feet("robot"), "command_name": "base_velocity",
+                "target_height": .10, "command_threshold": .10, "site_offset": (.04, 0., -.035)},
+    )
     flight_low_speed = RewTerm(
         func=fusion_rewards.flight_low_speed, weight=-1.,
         params={"command_name": "base_velocity", "sensor_cfg": _feet("contact_forces"),

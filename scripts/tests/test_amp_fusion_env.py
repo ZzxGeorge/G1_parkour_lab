@@ -219,6 +219,60 @@ class FusionCommandTests(unittest.TestCase):
 
 
 class FusionRewardTests(unittest.TestCase):
+    @staticmethod
+    def _feet(commands):
+        size = len(commands)
+        term = make_term(size)
+        term.vel_command_b[:] = torch.tensor(commands)
+        scene = term._env.scene
+        data = scene.data
+        data.body_link_pos_w = torch.zeros(size, 3, 3)
+        data.body_link_pos_w[..., 2] = scene.env_origins[:, 2:3] + .035
+        data.body_link_quat_w = torch.zeros(size, 3, 4)
+        data.body_link_quat_w[..., 0] = 1.
+        data.body_link_vel_w = torch.zeros(size, 3, 6)
+        data.body_link_vel_w[:, 1, :2] = 100.  # unrelated link, must be ignored
+        return term._env
+
+    @staticmethod
+    def _clearance(env):
+        feet = SimpleNamespace(name="robot", body_ids=[2, 0])
+        return rewards.feet_clearance(env, feet, "base_velocity", .1, .1, (.04, 0., -.035))
+
+    def test_clearance_command_gate_and_two_foot_sum(self):
+        env = self._feet([[0., 0., 0.], [0., 0., .1], [.1, 0., 0.], [0., 0., -.6],
+                          [0., .4, 0.], [-.3, 0., 0.], [.03, .04, .06], [.05, .05, 0.]])
+        v = env.scene.data.body_link_vel_w
+        v[:, 0, :3] = torch.tensor([.3, .4, 1.])
+        v[:, 2, 1] = -.25
+        # Sum two feet. Both horizontal signs and pure yaw are active. Strict
+        # threshold uses norm(v_xy) + abs(wz), not norm([vx, vy, wz]).
+        torch.testing.assert_close(self._clearance(env),
+                                   torch.tensor([0., 0., 0., .075, .075, .075, .075, 0.]), atol=2e-6, rtol=0.)
+
+    def test_clearance_tracks_sole_height_and_never_rewards_static_lift(self):
+        env = self._feet([[0., -.5, 0.]] * 5)
+        data = env.scene.data
+        data.body_link_pos_w[:, 2, 2] += torch.tensor([0., .05, .10, .15, .20])
+        data.body_link_vel_w[:4, 2, 0] = -.8
+        data.body_link_vel_w[:, 2, 2] = 2.
+        cost = self._clearance(env)
+        torch.testing.assert_close(cost, torch.tensor([.08, .04, 0., .04, 0.]), atol=2e-6, rtol=0.)
+        self.assertTrue((cost >= 0.).all())
+
+    def test_turn_in_place_uses_rotated_site_velocity(self):
+        env = self._feet([[0., 0., 1.]] * 3)
+        data = env.scene.data
+        # Unit yaw rate at a stationary ankle gives 4 cm/s at the foot site.
+        # After a 90 degree yaw a +x translation cancels that velocity.
+        data.body_link_vel_w[:, 0, 5] = 1.
+        data.body_link_quat_w[1, 0] = torch.tensor([1., 0., 0., 1.]) / math.sqrt(2.)
+        data.body_link_vel_w[1, 0, 0] = .04
+        # Pitch +90 degrees rotates (0.04, 0, -0.035) to (-0.035, 0, -0.04).
+        data.body_link_quat_w[2, 0] = torch.tensor([1., 0., 1., 0.]) / math.sqrt(2.)
+        torch.testing.assert_close(self._clearance(env), torch.tensor([.004, 0., .105 * .035]),
+                                   atol=2e-6, rtol=0.)
+
     def test_two_scales_and_flight_gate(self):
         term = make_term(9)
         env = term._env

@@ -87,6 +87,10 @@ bash train.sh --task "$TRAIN" --headless --num_envs 32 --resume \
 
 `--max_iterations` 在续训时表示**追加轮数**。Fusion 校验方法、观测、动作、数据内容、课程、采样、奖励和优化参数。重建仿真、历史与回放池，保留判别器、RMS、优化器及指令进度。它不会从中断前的机器人姿态继续。
 
+**足部奖励更新**　Fusion 默认将 `feet_slide` 从 −0.25 调到 −0.30，新增 `foot_clearance`（−1.0，目标 0.10 m）。平移速度指令模长与转速指令绝对值之和大于 0.1 时，按足底水平速度惩罚离地高度偏差。原正奖励 `foot_clearance_reward` 仍为 0，低速双脚持续腾空惩罚保留。公式及限制见[开发报告](stage1a_amp_fusion_report.md#完整任务奖励)。
+
+**新奖励请开新训练。** 旧 Fusion 模型仍可回放或评测。旧训练要保持原配方续训时，在原续训命令末尾追加 `env.rewards.feet_slide.weight=-0.25 env.rewards.foot_clearance=null`，其余参数与保存时保持一致。这里需要移除新项，单设权重为 0 仍可能使奖励配置与旧检查点不匹配。
+
 ## 4. 正式训练和分段恢复
 
 Fusion 默认日志沿用 WalkandRun 的格式。控制台、TensorBoard 和 W&B 保留 PPO 与判别器损失、指令课程和各类采样、动作噪声、速度误差、终止原因、`Episode_Reward/*/sum` 各项奖励、回合均值和耗时。Fusion 额外显示双库抽样比例、连续换令和 RSI 的摘要。
@@ -101,7 +105,7 @@ Fusion 默认日志沿用 WalkandRun 的格式。控制台、TensorBoard 和 W&B
 
 ```bash
 bash train.sh --task "$TRAIN" --headless --num_envs 4096 \
-  --max_iterations 20500 --seed 42 --run_name fusion_v1
+  --max_iterations 20500 --seed 42 --run_name fusion_foot_clearance
 ```
 
 如果在第 5000 轮中断，可从该文件追加 15500 轮。先查出并粘贴**指定**模型的完整路径。不要选择冒烟、对照或其他实验文件。
@@ -177,7 +181,9 @@ W/S 前后，A/D 左右，Q/E 偏航，X 或空格清零，R 复位。换方向�
 | `fusion_uniform` | `agent.algorithm.expert_sampling=uniform_windows` | 同一清洗库，全窗均匀 |
 | `fusion_ordinary` | `env.commands.base_velocity.sequence_fraction=0.0` | 只用普通命令，RSI 请求占比随之变化 |
 | `fusion_no_style` | `agent.algorithm.style_scale=0.0` | 仅移除风格奖励，保留任务乘数、D、数据和 RSI |
-| `fusion_clearance` | `env.rewards.foot_clearance_reward.weight=0.5` | 恢复旧抬脚奖励 |
+| `fusion_no_clearance` | `env.rewards.foot_clearance.weight=0.0` | 关闭新足底高度惩罚，保持足滑 −0.30 |
+| `fusion_old_slide` | `env.rewards.feet_slide.weight=-0.25` | 保留新高度惩罚，仅恢复原足滑权重 |
+| `fusion_clearance` | `env.rewards.foot_clearance.weight=0.0 env.rewards.foot_clearance_reward.weight=0.5` | 改用旧 AMP 正向抬脚奖励 |
 
 例如，单独比较分层采样与全窗均匀采样时使用以下命令。
 

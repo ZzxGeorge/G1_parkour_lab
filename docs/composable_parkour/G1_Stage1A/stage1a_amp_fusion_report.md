@@ -20,7 +20,7 @@ Fusion 实验名为 `g1_unified_omni_loco_amp_fusion`，日志与导出在独立
 | 位置 | 文件和职责 |
 |---|---|
 | `source/instinctlab/instinctlab/tasks/locomotion/config/g1/` | `omni_loco_amp_fusion_env_cfg.py` 定义独立运行环境、Train/Play 配置、动作与扫描检查。`agents/omni_loco_amp_fusion_cfg.py` 定义 Hydra 可配置的训练与回放参数 |
-| 同一任务包 `mdp/` | `fusion_commands.py` 管理普通指令和序列。`fusion_rewards.py` 实现双尺度跟踪和腾空约束。`fusion_rsi.py` 匹配并写入完整参考状态 |
+| 同一任务包 `mdp/` | `fusion_commands.py` 管理普通指令和序列。`fusion_rewards.py` 实现双尺度跟踪、足底离地高度惩罚和双脚腾空约束。`fusion_rsi.py` 匹配并写入完整参考状态 |
 | `source/instinct_rl/instinct_rl/amp_fusion/` | `__init__.py`、`prepare.py`、`data.py`、`sampling.py`、`features.py`、`learner.py`、`metrics.py` 分别负责包入口、转换、读取、抽样、统一特征、判别器与回放、日志 |
 | 同一算法包 `algorithms/` | `omni_loco_amp_fusion.py` 继承通用 PPO，管理交互、优化和严格恢复 |
 | `scripts/tools/` | `prepare_amp_fusion.py`、`smoke_amp_fusion.sh` |
@@ -94,7 +94,7 @@ WR 使用已有 Rev10 骨架与重采样校验。MD 按 episode、frame 核对�
 | 风格单步上限 | 0.30 × 0.30 = 0.090 | 0.30 × 0.02 × 4.0 = 0.024 |
 | 控制 | CmdV4 定时换令 | 75% 普通，25% 先执行无重置换令序列 |
 | RSI | 50% 请求，弱方向定向 | 仅普通回合抽签 50%，所有纯方向按速度匹配 |
-| 任务奖励 | 平面跟踪 1.0、抬脚 0.5 | 双尺度跟踪 1.5、抬脚 0、低速持续双脚离地 −1 |
+| 任务奖励 | 平面跟踪 1.0、抬脚 0.5、足滑 −0.25 | 双尺度跟踪 1.5、正向抬脚 0、足滑 −0.30、足底高度偏差 −1、低速持续双脚离地 −1 |
 
 保留 Rev10 29 执行器，物理步长 0.005 s，decimation 4，控制 50 Hz，单回合 20 s。目标位置 `q_default + 1.0 × action`，无额外裁剪。初始化时验证关节顺序、零动作和所有正负 0.1 基向量、扫描坐标、时间和观测契约。
 
@@ -120,7 +120,7 @@ Isaac 已计算 `r_task_step`。按 `[N,1]` 混合后只在 PPO 内处理一次 
 
 ### 完整任务奖励
 
-以下为乘 dt 和 0.70 之前的权重。[完整解析表](fusion_reward_table.json)列出前后函数、参数、实体选择器及差异。该表用本机 Isaac Lab 配置类和管理器项定义在场景替身上生成，云端检查脚本会再导出注册配置。零权重禁用，26 个定义中 25 项默认生效。
+以下为乘 dt 和 0.70 之前的权重。[完整解析表](fusion_reward_table.json)列出前后函数、参数、实体选择器及差异。该表用本机 Isaac Lab 配置类和管理器项定义在场景替身上生成，云端检查脚本会再导出注册配置。零权重禁用，27 个定义中 26 项默认生效。
 
 | 项目 | 旧 AMP | Fusion | Fusion 函数 |
 |---|---:|---:|---|
@@ -135,7 +135,7 @@ Isaac 已计算 `r_task_step`。按 `[N,1]` 混合后只在 PPO 内处理一次 
 | body_orientation_l2 | -2 | -2 | body_orientation_l2 |
 | flat_orientation_l2 | -1 | -1 | flat_orientation_l2 |
 | termination_penalty | -200 | -200 | termination_penalty |
-| feet_slide | -0.25 | -0.25 | feet_slide |
+| feet_slide | -0.25 | -0.30 | feet_slide |
 | feet_force | -0.003 | -0.003 | excess_foot_load |
 | feet_too_near | -2 | -2 | feet_too_near |
 | feet_stumble | -2 | -2 | feet_stumble |
@@ -149,9 +149,21 @@ Isaac 已计算 `r_task_step`。按 `[N,1]` 混合后只在 PPO 内处理一次 
 | hip_yaw_action | -0.2 | -0.2 | joint_action_l1 |
 | feet_y_distance | -2 | -2 | feet_y_distance |
 | foot_clearance_reward | 0.5 | 0 | foot_clearance_reward |
+| foot_clearance | — | -1 | feet_clearance |
 | flight_low_speed | — | -1 | flight_low_speed |
 
-平面跟踪令 `e` 为 yaw 系速度减指令，项值 `0.5 exp(−||e||²/0.35²) + 0.5 exp(−||e||²/0.50²)`。含权重但未乘 dt 和任务占比时，从站住到完美跟踪的增益在 0.3 m/s 下约 0.617，在 0.5 m/s 下约 1.127。四向同式。低速腾空项仅在平面指令幅值 0.10–0.75 m/s、偏航指令绝对值小于 0.35 rad/s、两脚空中计时均大于 0.06 s 时为 1。纯侧移关闭旧踝距带，髋部项和其余奖励保留。无固定抬脚高度、节拍、指定支撑脚、额外弱方向增益或摆臂目标。
+平面跟踪令 `e` 为 yaw 系速度减指令，项值 `0.5 exp(−||e||²/0.35²) + 0.5 exp(−||e||²/0.50²)`。含权重但未乘 dt 和任务占比时，从站住到完美跟踪的增益在 0.3 m/s 下约 0.617，在 0.5 m/s 下约 1.127。四向同式。低速腾空项仅在平面指令幅值 0.10–0.75 m/s、偏航指令绝对值小于 0.35 rad/s、两脚空中计时均大于 0.06 s 时为 1。纯侧移关闭旧踝距带，髋部项和其余奖励保留。
+
+#### 足部奖励更新
+
+根据后续实测反馈，Fusion 对旋转、侧移和后退时的擦地作两处调整。用户指定的 0.10 m 目标覆盖最初任务书中不设固定抬脚高度的要求。动作数据、AMP、旧 CmdV4 与五阶段训练配置不变。
+
+- `feet_slide` 惩罚幅度增加 20%。沿用接触历史中力模长超过 1 N 时的踝部质心水平速率和，零指令时也生效。
+- `foot_clearance` 按 [Unitree 平地奖励](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/main/src/tasks/velocity/mdp/rewards.py#L122-L154) 计算。令 `a = 1[‖cmd_xy‖₂ + |cmd_wz| > 0.1]`，加权后为 `−a × Σ脚 |h − 0.10| × ‖v_xy‖₂`。两脚求和，采用世界系水平速度，不按接触或相位筛选。纯转向也可触发。单脚贴地以 0.5 m/s 移动时贡献 −0.05，达到目标高度时贡献 0。抬得过高也有代价。
+
+[G1 足底测点](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/main/src/assets/robots/unitree_g1/xmls/g1.xml#L84-L135) 在左右踝滚转连杆局部坐标均为 (0.04, 0, −0.035) m。将偏移旋转到世界系得到 r，测点离地高度取连杆原点高度加 r 的竖直分量，再减环境原点高度。测点速度为连杆原点速度加 ω × r，包含转脚贡献。当前仅支持平地。用本地 Isaac Lab 配置类、四元数运算和 4096 个合成环境验证了指令门控下的转动代价。另用 256 组 Rev10 随机姿态和速度与 MuJoCo 点雅可比对照，未加权代价最大绝对误差低于 7 × 10⁻⁸。
+
+零指令关闭新项，原有静止姿态和足滑惩罚继续生效。单点速度接近零时，绕该点旋拧仍可能漏检。正式验证要对比双向原地转向、后退、侧移、站立和前进的足滑、单支撑占比、步频和跟踪误差，避免用双脚腾空率代替抬脚质量。旧权重可继续回放，新配方需要新训练。
 
 ## 4. 命令和参考状态初始化
 
@@ -217,7 +229,7 @@ bash scripts/tools/smoke_amp_fusion.sh
 
 ```bash
 bash train.sh --task Instinct-Unified-OmniLoco-AMP-Fusion-G1-v0 \
-  --headless --num_envs 4096 --max_iterations 20500 --seed 42 --run_name fusion_v1
+  --headless --num_envs 4096 --max_iterations 20500 --seed 42 --run_name fusion_foot_clearance
 ```
 
 默认预算 2,015,232,000 个控制步样本。32 环境 CPU 测试中的三块窗口缓冲合计 143.0 MiB。4096 环境按 float32 估算约 229.3 MiB，仅包括本轮窗口、回放池和专家窗。仿真场景、PPO、梯度及临时张量另计。显存不足先改 2048，记录实际采样量。单卡训练，未启用 DDP。
