@@ -101,6 +101,8 @@ class G1OmniLocoAmpFusionPlayEnvCfg(G1OmniLocoAmpFusionEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.commands.base_velocity.sequence_fraction = 0.
+        # Isaac Lab draws the target velocity in green and actual velocity in blue.
+        self.commands.base_velocity.debug_vis = True
         self.observations.policy.enable_corruption = False
         self.events.base_external_force_torque = None
         self.events.push_robot = None

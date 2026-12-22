@@ -46,6 +46,8 @@ class G1OmniLocoAmpFusionPlayRunnerCfg(InstinctRlOnPolicyRunnerCfg):
 @configclass
 class G1OmniLocoAmpFusionRunnerCfg(G1OmniLocoAmpFusionPlayRunnerCfg):
     algorithm: FusionAlgorithmCfg = FusionAlgorithmCfg()
+    # The full breakdown includes hundreds of per-clip and per-direction tags.
+    compact_logs: bool = True
 
     def __post_init__(self):
         if not self.algorithm.fusion_manifest:

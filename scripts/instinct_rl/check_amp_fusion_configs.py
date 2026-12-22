@@ -80,6 +80,7 @@ def check_configs():
         check.assertEqual(hasattr(agent.algorithm, "fusion_manifest"), not is_play)
         check.assertEqual((env.decimation, env.sim.dt), (4, .005))
         check.assertEqual(env.commands.base_velocity.sequence_fraction, 0. if is_play else .25)
+        check.assertEqual(env.commands.base_velocity.debug_vis, bool(is_play))
         check.assertEqual(env.rsi_probability, 0. if is_play else .5)
         check.assertEqual(hasattr(env.observations, "fusion_amp"), not is_play)
         check.assertFalse(hasattr(env.observations, "amp"))
@@ -93,6 +94,7 @@ def check_configs():
         validate_front_scan(rays + rays.new_tensor(scan.offset.pos))
 
     check.assertEqual((runner.num_steps_per_env, runner.save_interval, runner.max_iterations), (24, 500, 20500))
+    check.assertTrue(runner.to_dict()["compact_logs"])
     check.assertEqual(runner.algorithm.expert_sampling, "stratified")
     check.assertEqual((runner.algorithm.disc_updates, runner.algorithm.disc_batch_size), (4, 2048))
     check.assertEqual((runner.algorithm.task_weight, runner.algorithm.style_scale), (.70, 4.))

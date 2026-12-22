@@ -40,7 +40,8 @@ def fusion_config(steps=24, **options):
     }):
         module = runpy.run_path(str(path), run_name="fixture.fusion")
     cfg = config(steps=steps, ppo_only=True)
-    cfg["experiment_name"] = module["G1OmniLocoAmpFusionRunnerCfg"].experiment_name
+    runner = module["G1OmniLocoAmpFusionRunnerCfg"]
+    cfg.update(experiment_name=runner.experiment_name, compact_logs=runner.compact_logs)
     cls = module["FusionAlgorithmCfg"]
     cfg["algorithm"].update({k: v for k, v in vars(cls).items() if not k.startswith("_")})
     cfg["algorithm"].update(fusion_manifest=str(MANIFEST))
@@ -204,8 +205,87 @@ class FusionLearnerTests(unittest.TestCase):
         self.assertEqual(total[:, 0].tolist(), [5., 0.])
         self.assertEqual(age.tolist(), [1., 0.])
 
+    def test_default_logs_keep_rewards_losses_and_commands_and_full_mode_restores_detail(self):
+        runner = OnPolicyRunner(FusionFixture(), fusion_config())
+        values, flushed = {}, []
+        runner.logger = "wandb"
+        runner.writer = SimpleNamespace(add_scalar=lambda tag, value, step: values.update({tag: value}),
+                                        flush=flushed.append)
+        _, info = rollout(runner)
+        losses, stats = runner.alg.update(0)
+        episode = {"Episode_Reward/track_lin_vel_xy_exp/sum": torch.tensor(8.),
+                   "Episode_Reward/feet_slide/sum": torch.tensor(-.25),
+                   "Episode_Termination/base_contact": torch.tensor(.125),
+                   "Metrics/base_velocity/error_vel_xy": torch.tensor(.5)}
+        locs = dict(tot_start_time=time.time(), collection_time=.75, learn_time=.25,
+                    start_iter=0, tot_iter=2, rewbuffer=[[1., 3.]], lenbuffer=[20., 30.],
+                    rframebuffer=[[1.]], ep_infos=[episode], step_infos=[info["step"]],
+                    losses=losses, stats=stats)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(torch.cuda, "mem_get_info", return_value=(0, 0)), \
+                patch.object(torch.cuda, "memory_allocated", return_value=0):
+            runner.log(locs)
+            self.assertEqual(values["Train/mean_reward_0"], 2.)
+            self.assertEqual(values["Train/mean_episode_length"], 25.)
+            self.assertEqual(values["Perf/total_fps"], 32 * 24)
+            self.assertEqual(values["Episode_Reward/feet_slide/sum"], -.25)
+            for tag in ("Episode_Reward/track_lin_vel_xy_exp/sum", "Episode_Termination/base_contact",
+                        "Episode/Metrics/base_velocity/error_vel_xy", "Loss/total_loss", "Loss/fusion_disc_total",
+                        "Train/Commands/sent/backward", "Train/RSI/hits", "Train/Sequence/complete",
+                        "Train/Fusion/return_style_weighted", "Train/Fusion/source_fraction/MD",
+                        "Step/Fusion/task_weighted", "Step/Fusion/style_raw", "Step/Fusion/mixed_reward"):
+                self.assertIn(tag, values)
+                self.assertIn(tag.split("/", 1)[-1], out.getvalue())
+            self.assertIn("Mean reward 0: 2.0000", out.getvalue())
+            self.assertIn("Mean episode length: 25.00", out.getvalue())
+            self.assertLess(sum(k.startswith("Train/") for k in values), 90)
+            detail = ("Fusion/clip_count/0", "Fusion/backward/start/v_parallel", "Sequence/A/s0_progress")
+            for key in detail:
+                self.assertNotIn("Train/" + key, values)
+                self.assertNotIn(key, out.getvalue())
+            runner.cfg["compact_logs"] = False
+            runner.current_learning_iteration = 1
+            runner.log(locs)
+            for key in detail:
+                self.assertIn("Train/" + key, values)
+                self.assertIn(key, out.getvalue())
+        self.assertEqual(flushed, [0, 1])
+
+    def test_episode_returns_cross_rollouts_exclude_resets_and_timeout_bootstrap(self):
+        env = FusionFixture()
+        runner = OnPolicyRunner(env, fusion_config(steps=6))
+        alg = runner.alg
+
+        def step(action):
+            env.unwrapped.common_step_counter += 1
+            env.term.compute(.02)
+            obs, info = env.get_observations()
+            done = torch.zeros(env.num_envs, dtype=torch.long)
+            info["time_outs"] = torch.zeros_like(done, dtype=torch.bool)
+            if env.unwrapped.common_step_counter == 12:
+                done[:2] = 1
+                info["time_outs"][1] = True
+            return obs, torch.ones(env.num_envs, 1), done, info
+
+        env.step = step
+        rollout(runner)
+        _, stats = alg.update(0)
+        self.assertNotIn("Fusion/return_task", stats)
+        env.unwrapped.fusion_reset_generation[1] += 1
+        with patch.object(alg.prior.model, "forward", return_value=torch.ones(env.num_envs, 1)):
+            rollout(runner)
+        _, stats = alg.update(1)
+        # The two completed episodes span 12 and 6 actions. Their first rollout
+        # was warmup. The last transition never contributes style.
+        self.assertEqual(stats["Fusion/return_task"], 9.)
+        self.assertEqual(stats["Fusion/return_style_raw"], 4.)
+        self.assertAlmostEqual(stats["Fusion/return_style_weighted"].item(), .096, places=6)
+        self.assertAlmostEqual(stats["Fusion/return_mixed"].item(), .7 * 9 + .096, places=5)
+        self.assertFalse(alg._returns[:2].any())
+        self.assertFalse(alg._completed.any())
+
     def test_periodic_and_final_checkpoints_count_completed_rollouts(self):
-        # Exercise the real Runner loop. Only replace CUDA logging and git capture.
+        # Run the actual compact logger and snapshot loop on CPU.
         with tempfile.TemporaryDirectory() as directory, patch.dict(
             OnPolicyRunner.learn.__globals__, {"store_code_state": lambda *args: None}
         ):
@@ -213,12 +293,16 @@ class FusionLearnerTests(unittest.TestCase):
                 out = Path(directory) / folder
                 out.mkdir()
                 runner = OnPolicyRunner(FusionFixture(), fusion_config(steps=6), log_dir=str(out))
-                runner.writer = object()
-                runner.log = lambda info: None
+                tags = set()
+                runner.writer = SimpleNamespace(add_scalar=lambda tag, value, step: tags.add(tag))
                 runner.save_interval = 2
                 if checkpoint:
                     runner.load(checkpoint)
-                runner.learn(iterations)
+                with patch.object(torch.cuda, "mem_get_info", return_value=(0, 0)), \
+                        patch.object(torch.cuda, "memory_allocated", return_value=0):
+                    runner.learn(iterations)
+                self.assertTrue({"Perf/total_fps", "Train/mean_reward_0", "Train/mean_episode_length",
+                                 "Train/Fusion/return_task", "Step/Fusion/style_weighted"} <= tags)
                 return out
 
             run = train("initial", 3)

@@ -89,6 +89,14 @@ bash train.sh --task "$TRAIN" --headless --num_envs 32 --resume \
 
 ## 4. 正式训练和分段恢复
 
+Fusion 默认日志沿用 WalkandRun 的格式。控制台、TensorBoard 和 W&B 保留 PPO 与判别器损失、指令课程和各类采样、动作噪声、速度误差、终止原因、`Episode_Reward/*/sum` 各项奖励、回合均值和耗时。Fusion 额外显示双库抽样比例、连续换令和 RSI 的摘要。
+
+- `Mean reward 0` 和 `Mean episode length` 统计最近 100 个已完成回合，前者沿用环境任务回报口径，不含判别器风格分。
+- `Fusion/task`、`Fusion/task_weighted`、`Fusion/style_raw`、`Fusion/style_weighted` 和 `Fusion/mixed_reward` 表示本轮每个控制步的均值。
+- `Fusion/return_task`、`Fusion/return_style_raw`、`Fusion/return_style_weighted` 和 `Fusion/return_mixed` 先逐回合求和，再对本轮结束的回合取平均。没有回合结束时不显示。默认 `return_mixed = 0.70 × return_task + return_style_weighted`，不含超时价值补偿。
+
+默认收起逐片、逐桶、各方向起步与稳态拆分、各序列分段等详细统计。需要排查时在训练命令末尾追加 `agent.compact_logs=false`。切换日志模式不影响训练或续训。旧日志保留在原目录，查看新指标时请选中新运行。
+
 先按第 5 节保留旧自然步态的基准评测。正式运行从头初始化，单卡 4096 环境，每轮 98,304 个控制步样本。显存不足先改 2048，并记录变化。默认日志位于 `$EXP`，每 500 轮保存一次。建议 2000、5000、10000、20500 轮各做一次同协议评测。
 
 ```bash
@@ -137,6 +145,8 @@ python scripts/instinct_rl/eval_amp_fusion.py --headless --task "$PLAY" \
 
 ## 6. 固定机位与手动回放
 
+Fusion Play 和固定机位回放默认显示两支速度箭头。绿色表示目标平面速度，蓝色表示机器人实际平面速度。箭头越长，速度越大。零指令或纯原地转向时绿色箭头长度为零，机器人停稳后蓝色箭头也会消失。训练与批量定量评测关闭箭头。
+
 以下命令在有显示的机器运行。先在第 3 节定义函数，然后选择实际模型。固定机位模式通过管理器发令，每次运行一个场景。观察是否存在转身代偿、拖脚、原地踏步、双脚同步跳、手腕抖动和僵硬摆臂。
 
 ```bash
@@ -156,7 +166,7 @@ for speed in 0.3 0.5; do
 done
 ```
 
-W/S 前后，A/D 左右，Q/E 偏航，X 或空格清零，R 复位。换方向前先清零其他轴。关闭第一个窗口后再测 0.5 m/s。旧键盘入口直接改策略输入，仅用于观察，定量报告使用第 5 节。
+W/S 前后，A/D 左右，Q/E 偏航，X 或空格清零，R 复位。换方向前先清零其他轴。Fusion 键盘指令同步到命令管理器和策略输入，绿色箭头会跟随按键变化。关闭第一个窗口后再测 0.5 m/s。定量报告使用第 5 节。
 
 ## 7. 独立消融
 

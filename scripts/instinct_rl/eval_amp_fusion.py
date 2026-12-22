@@ -277,7 +277,9 @@ def run(args):
         commands = commands[:lengths[group.start], group]
     cfg = parse_env_cfg(args.task, device=args.device, num_envs=commands.shape[1])
     cfg.seed = args.seed
-    cfg.commands.base_velocity.debug_vis = False
+    # Fusion's fixed-camera replay uses the same arrows as interactive Play.
+    # Scoring never creates markers for the whole evaluation batch.
+    cfg.commands.base_velocity.debug_vis = bool(args.view) and args.task == FUSION
     cfg.observations.policy.enable_corruption = False
     cfg.events.push_robot = None
     if (cfg.rsi_probability or getattr(cfg.commands.base_velocity, "sequence_fraction", 0.)

@@ -77,6 +77,23 @@ class FusionCommandTests(unittest.TestCase):
         torch.set_num_threads(1)
         torch.manual_seed(42)
 
+    def test_play_keyboard_drives_goal_arrow_and_velocity_reward(self):
+        term = make_term(1, sequence_fraction=0.)
+        env = term._env
+        obs = torch.zeros(1, 368)
+        for goal in ((-.5, 0., 0.), (0., .3, -.5), (0., 0., 0.)):
+            term.reset()
+            term.is_standing_env.fill_(True)
+            term.time_left.zero_()
+            obs[:, 272:275] = torch.tensor(goal)
+            term.set_keyboard_command(obs[:, 272:275])
+            env.scene.data.root_lin_vel_w[:, :2] = obs[:, 272:274]
+            self.assertEqual(rewards.dual_speed_tracking(env, "base_velocity", .35, .5).item(), 1.)
+            env.common_step_counter += 1
+            term.compute(.02)
+            torch.testing.assert_close(env.command_manager.get_command("base_velocity"), obs[:, 272:275])
+            self.assertFalse(term.is_standing_env.any())
+
     def test_reset_distribution_and_full_range_ordinary_draws(self):
         term = make_term(80000)
         term.reset()

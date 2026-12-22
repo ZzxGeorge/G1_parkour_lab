@@ -352,7 +352,12 @@ class OnPolicyRunner:
             loss_values[k] = v.item()
             self.writer_mp_add_scalar("Loss/" + k, loss_values[k], self.current_learning_iteration)
         stat_values = {}
-        for k, v in locs["stats"].items():
+        stats = locs["stats"]
+        if self.cfg.get("compact_logs", False):
+            # Only filter algorithm diagnostics. Keep PPO losses, episode
+            # rewards, terminations, per-step rewards and timing unchanged.
+            stats = self.alg.compact_log_stats(stats)
+        for k, v in stats.items():
             v = self.gather_stat_values(v, "mean")
             stat_values[k] = v.item()
             tag = k if k.startswith("Distill/") else "Train/" + k

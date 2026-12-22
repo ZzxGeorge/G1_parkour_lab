@@ -109,6 +109,14 @@ class FusionVelocityCommand(AmpVelocityCommand):
         self.group[env_ids] = group
         self.is_standing_env[env_ids] = group == 0
 
+    def set_keyboard_command(self, velocity):
+        """Keep the Play arrows and rewards on the same command as the actor."""
+        self.vel_command_b.copy_(velocity)
+        # A random standing draw or timer expiry would replace the command
+        # during compute(), before the next visualization callback.
+        self.is_standing_env.zero_()
+        self.time_left.fill_(math.inf)
+
     def compute(self, dt):
         # Isaac calls this after reward and any auto-reset, before the next obs.
         advanced = self._last_reset != self._env.common_step_counter

@@ -13,6 +13,20 @@ from .ppo import PPO
 class OmniLocoAmpFusionPPO(PPO):
     METHOD = "g1_amp_fusion_v1"
     save_completed_iterations = True
+    RETURN_COMPONENTS = ("task", "style_raw", "style_weighted", "mixed")
+
+    @staticmethod
+    def compact_log_stats(stats):
+        """Match the original AMP command report and summarize Fusion-specific diagnostics."""
+        keep = {
+            "grad_norm", "Fusion/D_expert", "Fusion/D_policy", "Fusion/D_grad_norm",
+            "Fusion/disc_updates", "Fusion/replay_size", "Fusion/warmup_rollout",
+            "RSI/reset_count", "RSI/requested", "RSI/hits", "RSI/hit_fraction",
+            "RSI/hits/backward", "RSI/hits/side_left", "RSI/hits/side_right",
+            "Sequence/starts", "Sequence/complete", "Sequence/step_fraction", "Sequence/interrupted_fraction",
+        }
+        prefixes = ("Commands/", "Fusion/return_", "Fusion/source_fraction/")
+        return {key: value for key, value in stats.items() if key in keep or key.startswith(prefixes)}
 
     def __init__(self, *args, fusion_manifest, expert_sampling, beta, bucket_probs, task_weight, style_scale,
                  disc_hidden_dims, disc_learning_rate, disc_updates, disc_batch_size, disc_gp, disc_grad_clip,
@@ -60,6 +74,8 @@ class OmniLocoAmpFusionPPO(PPO):
         shape = (num_transitions_per_env, num_envs)
         self.raw = torch.empty(*shape, WINDOW_DIM, device=self.device)
         self.valid = torch.zeros(shape, device=self.device, dtype=torch.bool)
+        self._returns = self.raw.new_zeros(num_envs, len(self.RETURN_COMPONENTS))
+        self._completed = self.raw.new_zeros(len(self.RETURN_COMPONENTS) + 1)
         self.contract = {
             "fingerprint": self.library.fingerprint, "features": FEATURE_VERSION,
             "joints": list(G1_JOINT_ORDER), "action": "default+1.0*action", "dt": STEP_DT,
@@ -113,6 +129,8 @@ class OmniLocoAmpFusionPPO(PPO):
             infos["time_outs"] = timeout
         ended = done | timeout
         after = self.env.fusion_reset_generation
+        # Discard partial returns if the scene reset between two decisions.
+        self._returns.masked_fill_((self.history.generation != self.before)[:, None], 0.)
         frames, valid = self.history.step(self.decision[:, :35], following, ended, self.before, after)
         features = self.build_features(frames)
         valid &= torch.isfinite(features).all(1)
@@ -123,6 +141,12 @@ class OmniLocoAmpFusionPPO(PPO):
         score = self.prior.model(features) if self.prior.ready else rewards.new_zeros(len(ended), 1)
         mixed, raw, style = mix_rewards(rewards, score, scored, task_weight=self.task_weight,
                                         style_scale=self.style_scale)
+        # Match WalkandRun's episode sums before PPO adds the timeout bootstrap.
+        # Carry unfinished episodes across rollouts, including timed command changes.
+        self._returns.add_(torch.cat((rewards.reshape(-1, 1), raw, style, mixed), dim=1))
+        self._completed[:-1].add_(torch.where(ended[:, None], self._returns, 0.).sum(0))
+        self._completed[-1].add_(ended.sum())
+        self._returns.masked_fill_((ended | (self.before != after))[:, None], 0.)
         self.metrics.record(self.decision[:, 35:], self.group, self.age, valid, style[:, 0],
                             done & ~timeout, ended | (self.before != after))
         # The base PPO adds the timeout bootstrap once, after mixing. Runner's
@@ -147,6 +171,11 @@ class OmniLocoAmpFusionPPO(PPO):
         stats.update(self.commands.rollout_stats())
         stats.update(self.rsi.rollout_stats())
         stats.update(self.metrics.summarize())
+        if self._completed[-1].item():
+            means = self._completed[:-1] / self._completed[-1]
+            for name, value in zip(self.RETURN_COMPONENTS, means, strict=True):
+                stats["Fusion/return_" + name] = value
+            self._completed.zero_()
         stats["Fusion/valid_fraction"] = valid.float().mean()
         stats["Fusion/warmup_rollout"] = self.raw.new_tensor(float(not warmed))
         stats["Fusion/disc_updates"] = self.raw.new_tensor(self.prior.updates if disc_losses else 0)
@@ -187,6 +216,8 @@ class OmniLocoAmpFusionPPO(PPO):
         self.prior.ready = self.prior.model.count.item() > 0
         self.prior.replay.size = self.prior.replay.cursor = 0
         self.history.reset()
+        self._returns.zero_()
+        self._completed.zero_()
         self.storage.clear()
         self.metrics.pending.clear()
         print("[Fusion] Restored PPO, D, RMS and command clock. New scene, empty history and replay.")

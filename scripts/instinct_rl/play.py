@@ -441,6 +441,7 @@ def main():
     velocity_command_slice = None
     velocity_command_history_length = 0
     keyboard_command_history = None
+    keyboard_velocity_term = None
     if args_cli.keyboard_control:
         import carb.input
         import omni.appwindow
@@ -454,6 +455,8 @@ def main():
             )
         velocity_command_history_length = command_width // 3
         keyboard_command_history = [[0.0, 0.0, 0.0] for _ in range(velocity_command_history_length)]
+        if args_cli.task == "Instinct-Unified-OmniLoco-AMP-Fusion-G1-Play-v0":
+            keyboard_velocity_term = env.unwrapped.command_manager.get_term("base_velocity")
         start = 0
         for name, shape in obs_format.items():
             width = math.prod(shape)
@@ -634,13 +637,15 @@ def main():
                     obs_pack = reset_infos["observations"]
                     keyboard_command_history = [[0.0, 0.0, 0.0] for _ in range(velocity_command_history_length)]
                     reset_requested = False
-                # Override only the policy input; depth and proprioception still come from the environment.
+                # Other tasks retain their observation-only keyboard override.
                 if velocity_command_slice is not None:
                     keyboard_command_history = keyboard_command_history[1:] + [keyboard_command.copy()]
                     obs[:, velocity_command_slice] = torch.tensor(
                         [value for frame in keyboard_command_history for value in frame],
                         device=obs.device, dtype=obs.dtype,
                     )
+                    if keyboard_velocity_term is not None:
+                        keyboard_velocity_term.set_keyboard_command(obs[:, velocity_command_slice])
                 actions = policy(obs)
                 if timestep < args_cli.zero_act_until:
                     actions[:] = 0.0
