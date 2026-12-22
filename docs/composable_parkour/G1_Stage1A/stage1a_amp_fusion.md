@@ -23,7 +23,7 @@ EXP="$PWD/logs/instinct_rl/g1_unified_omni_loco_amp_fusion"
 bash scripts/tools/smoke_amp_fusion.sh
 ```
 
-优先看最后是否出现 `Fusion simulation smoke passed`。脚本在 `logs/fusion_smoke.XXXXXXXX` 下独立建目录，依次检查注册与配置，训练 32 环境 × 20 轮，短续训 2 轮，另用 32 环境 × 2 轮压缩换令时钟。它校验 `model_20.pt`、`model_22.pt` 的控制步、权重和归一化统计，要求至少完成一条序列，再清除清单变量运行一回合 Play、每场景 2 副本评测，最后各跑 2 轮原 OmniLoco PPO 与旧 AMP。进程退出后父终端的变量不变。脚本遇错即停，不会触发正式训练。
+优先看最后是否出现 `Fusion simulation smoke passed`。脚本在 `logs/fusion_smoke.XXXXXXXX` 下独立建目录，依次检查注册与配置，训练 32 环境 × 20 轮，短续训 2 轮，另用 32 环境 × 2 轮压缩换令时钟。仅在两轮续训中将足滑权重改为 −0.25，检查 `model_20.pt` 和 `model_22.pt` 的奖励变化、控制步、模型权重和归一化统计。脚本还要求至少完成一条序列，再清除清单变量运行一回合 Play、每场景 2 副本评测，最后各跑 2 轮原 OmniLoco PPO 与旧 AMP。进程退出后父终端的变量不变。脚本遇错即停，不会触发正式训练。
 
 ## 2. 可选的离线复核
 
@@ -85,11 +85,13 @@ bash train.sh --task "$TRAIN" --headless --num_envs 32 --resume \
   --max_iterations 2 --seed 42 --logroot "$SMOKE/resume" --run_name fusion_resume_smoke
 ```
 
-`--max_iterations` 在续训时表示**追加轮数**。Fusion 校验方法、观测、动作、数据内容、课程、采样、奖励和优化参数。重建仿真、历史与回放池，保留判别器、RMS、优化器及指令进度。它不会从中断前的机器人姿态继续。
+`--max_iterations` 在续训时表示**追加轮数**。Fusion 使用本次启动时的 `env.rewards`，允许增删任务奖励、修改权重和参数，无需额外开关。策略、价值网络、判别器、归一化统计、优化器、轮次和指令课程进度继续沿用检查点。仿真、历史窗口和回放池重新初始化。方法、数据、观测、动作、采样、课程、PPO、判别器以及混合系数 `task_weight` 和 `style_scale` 等配置仍须匹配。
 
 **足部奖励更新**　Fusion 默认将 `feet_slide` 从 −0.25 调到 −0.30，新增 `foot_clearance`（−1.0，目标 0.10 m）。平移速度指令模长与转速指令绝对值之和大于 0.1 时，按足底水平速度惩罚离地高度偏差。原正奖励 `foot_clearance_reward` 仍为 0，低速双脚持续腾空惩罚保留。公式及限制见[开发报告](stage1a_amp_fusion_report.md#完整任务奖励)。
 
-**新奖励请开新训练。** 旧 Fusion 模型仍可回放或评测。旧训练要保持原配方续训时，在原续训命令末尾追加 `env.rewards.feet_slide.weight=-0.25 env.rewards.foot_clearance=null`，其余参数与保存时保持一致。这里需要移除新项，单设权重为 0 仍可能使奖励配置与旧检查点不匹配。
+**从旧 Fusion 模型切换到新足部奖励**　直接用第 4 节的 `--resume` 命令，指定原模型文件即可。若要沿用旧足部奖励，可追加 `env.rewards.feet_slide.weight=-0.25 env.rewards.foot_clearance=null`。自定义奖励参数需要在后续启动时再次传入。
+
+有差异时，启动日志一次性显示变更项，当前运行目录的 `params/fusion.yaml` 中 `resume_reward_changes` 记录检查点和当前配置中的权重与参数。下一次保存的 `fusion_contract.rewards` 采用本次配置。请使用新的 `--run_name` 标记切换点，比较同协议下的足滑、跟踪误差和存活率，避免直接比较不同奖励定义下的总回报。
 
 ## 4. 正式训练和分段恢复
 

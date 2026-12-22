@@ -23,8 +23,10 @@ models=("$work"/train/*_fusion_smoke/model_20.pt)
 ckpt=${models[0]}
 pattern=$(python -c 'import re,sys,pathlib; p=pathlib.Path(sys.argv[1]).parent; print(p.parent / (re.escape(p.name)+"$"))' "$ckpt")
 echo "Resume and Play model $ckpt"
+# Exercise a reward change during the two resumed iterations only.
 bash train.sh --task "$train" "${common[@]}" --resume --load_run "$pattern" --checkpoint 'model_20\.pt$' \
-    --logroot "$work/resume" --max_iterations 2 --run_name fusion_resume_smoke
+    --logroot "$work/resume" --max_iterations 2 --run_name fusion_resume_smoke \
+    env.rewards.feet_slide.weight=-0.25
 
 # Compress the clock in a *separate* run so plans can end even with short survival.
 bash train.sh --task "$train" "${common[@]}" --max_iterations 2 --logroot "$work/clock" --run_name clock \
@@ -46,7 +48,11 @@ for path, n in ((ckpt, 20), (resumed, 22)):
     state = torch.load(path, map_location="cpu", weights_only=True)
     assert state["fusion_method"] == "g1_amp_fusion_v1"
     assert state["iter"] == n and state["command_curriculum"]["steps"] == n * 24
-    assert (path.parent / "params/fusion.yaml").is_file()
+    summary = path.parent / "params/fusion.yaml"
+    assert summary.is_file()
+    assert state["fusion_contract"]["rewards"]["feet_slide"]["weight"] == (-.30 if n == 20 else -.25)
+    if n == 22:
+        assert "resume_reward_changes:" in summary.read_text(encoding="utf-8")
     assert state["fusion_discriminator"]["count"] > 0
     for key in ("model_state_dict", "fusion_discriminator", "policy_normalizer_state_dict",
                 "critic_normalizer_state_dict"):

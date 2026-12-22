@@ -37,7 +37,10 @@ class DirectionMetrics:
         self.env = env
         self.weight = STEP_DT * task_weight
         names = env.reward_manager.active_terms
-        self.cols = torch.tensor([names.index(key) for key in (*COSTS, "track_lin_vel_xy_exp")],
+        # An ablation can remove a term entirely. Keep only live columns and
+        # attribute by name, even if the newly resumed run reorders the terms.
+        self.tracked = tuple(key for key in (*COSTS, "track_lin_vel_xy_exp") if key in names)
+        self.cols = torch.tensor([names.index(key) for key in self.tracked], dtype=torch.long,
                                  device=env.reward_manager._step_reward.device)
         self.pending = []
 
@@ -69,6 +72,7 @@ class DirectionMetrics:
         for index, group in enumerate(GROUPS):
             for phase, part in enumerate(("start", "steady")):
                 n, nv, v, e, valid, style, falls, ends, *terms = totals[2 * index + phase]
+                contributions = dict(zip(self.tracked, terms, strict=True))
                 denom = n.clamp_min(1)
                 speed_n = nv.clamp_min(1)
                 prefix = f"Fusion/{group}/{part}/"
@@ -76,7 +80,8 @@ class DirectionMetrics:
                                v_parallel=v / speed_n, xy_rmse=(e / speed_n).sqrt(),
                                style=style / denom, valid=valid / denom,
                                falls=falls, endings=ends, fall_fraction=falls / ends.clamp_min(1),
-                               hip=sum(terms[:3]) / denom, feet_slide=terms[3] / denom,
-                               tracking=terms[4] / denom)
+                               hip=sum(contributions.get(key, 0.) for key in COSTS[:3]) / denom,
+                               feet_slide=contributions.get("feet_slide", 0.) / denom,
+                               tracking=contributions.get("track_lin_vel_xy_exp", 0.) / denom)
                 out.update({prefix + key: value for key, value in metrics.items()})
         return out

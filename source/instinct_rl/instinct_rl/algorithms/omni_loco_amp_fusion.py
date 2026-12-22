@@ -193,6 +193,35 @@ class OmniLocoAmpFusionPPO(PPO):
                      command_curriculum=self.commands.curriculum_state_dict())
         return state
 
+    def _report_reward_changes(self, previous):
+        """Keep the live environment's rewards and record the diff in params/fusion.yaml."""
+        self.fusion_summary.pop("resume_reward_changes", None)
+        current = self.contract["rewards"]
+        if not isinstance(previous, dict):
+            print("[Fusion] No checkpoint reward table available. Using current environment rewards.")
+            return
+        changes = {}
+        labels = []
+        for name in sorted(previous.keys() | current.keys()):
+            old, new = previous.get(name), current.get(name)
+            if old == new:
+                continue
+            changes[name] = {"before": old, "after": new}
+            if old is None:
+                labels.append(f"+{name} ({new['weight']:g})")
+            elif new is None:
+                labels.append(f"-{name}")
+            else:
+                details = []
+                if old["weight"] != new["weight"]:
+                    details.append(f"{old['weight']:g} -> {new['weight']:g}")
+                if old.get("params") != new.get("params"):
+                    details.append("params changed")
+                labels.append(f"{name} ({', '.join(details)})")
+        if changes:
+            self.fusion_summary["resume_reward_changes"] = changes
+            print(f"[Fusion] Resuming with current environment rewards: {', '.join(labels)}")
+
     def load_state_dict(self, state_dict):
         if state_dict.get("fusion_method") != self.METHOD:
             raise ValueError("Fusion training requires a g1_amp_fusion_v1 checkpoint. Start fresh for other tasks.")
@@ -203,7 +232,9 @@ class OmniLocoAmpFusionPPO(PPO):
         if missing := required - state_dict.keys():
             raise ValueError(f"Incomplete Fusion training checkpoint: {sorted(missing)}")
         saved = state_dict["fusion_contract"]
-        changed = [k for k in self.contract if saved.get(k) != self.contract[k]]
+        # RewardManager is already built from this run's config. Changing its
+        # scalar reward does not alter PPO/D state shapes or the command clock.
+        changed = [k for k in self.contract if k != "rewards" and saved.get(k) != self.contract[k]]
         if changed:
             raise ValueError(f"Fusion resume contract changed: {changed}. Start a new run.")
         if state_dict["command_curriculum"].get("fusion_commands") != self.contract["commands"]:
@@ -220,4 +251,5 @@ class OmniLocoAmpFusionPPO(PPO):
         self._completed.zero_()
         self.storage.clear()
         self.metrics.pending.clear()
+        self._report_reward_changes(saved.get("rewards"))
         print("[Fusion] Restored PPO, D, RMS and command clock. New scene, empty history and replay.")

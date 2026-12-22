@@ -23,7 +23,7 @@ from scripts.tests.test_omni_loco_amp import (
 from scripts.tests.test_amp_fusion_env import FusionReferenceReset, make_term
 from instinct_rl.amp_fusion.features import build_window_features
 from instinct_rl.amp_fusion.learner import FusionDiscriminator, MotionPrior, WindowHistory, WindowReplay, mix_rewards
-from instinct_rl.amp_fusion.metrics import COSTS, RolloutLog
+from instinct_rl.amp_fusion.metrics import COSTS, DirectionMetrics, RolloutLog
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -339,10 +339,85 @@ class FusionLearnerTests(unittest.TestCase):
         alg = runner.alg
         with self.assertRaisesRegex(ValueError, "Fusion training"):
             alg.load_state_dict({"amp_method": "g1_tienkung_lsgan_v1"})
-        for key in ("fingerprint", "commands", "features", "joints", "action", "style_scale", "network", "rollout"):
-            bad = dict(alg.state_dict(), fusion_contract=dict(alg.contract, **{key: "changed"}))
+        # Changing rewards must not mask a simultaneous incompatible change.
+        for key in alg.contract.keys() - {"rewards"}:
+            bad = dict(alg.state_dict(), fusion_contract=dict(alg.contract, rewards={}, **{key: "changed"}))
             with self.assertRaisesRegex(ValueError, key):
                 alg.load_state_dict(bad)
+
+    def test_resume_keeps_live_rewards_and_saves_new_contract(self):
+        def fixture(updated):
+            env = FusionFixture()
+            terms = env.unwrapped.cfg.rewards
+            terms.feet_slide.weight = -.30 if updated else -.25
+            terms.track_lin_vel_xy_exp.params = {"narrow_std": .4 if updated else .35}
+            if updated:
+                del terms.hip_yaw_action
+                terms.foot_clearance = SimpleNamespace(weight=-1., params={"target_height": .1})
+                env.unwrapped.reward_manager.active_terms = list(reversed(vars(terms)))
+            return env
+
+        with tempfile.TemporaryDirectory() as folder:
+            original = OnPolicyRunner(fixture(False), fusion_config(steps=6))
+            rollout(original)
+            original.alg.update(0)
+            original.current_learning_iteration = 1
+            path = Path(folder) / "model_1.pt"
+            original.save(path)
+            saved = torch.load(path, map_location="cpu", weights_only=True)
+
+            resumed = OnPolicyRunner(fixture(True), fusion_config(steps=6))
+            live = copy.deepcopy(resumed.alg.contract)
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                resumed.load(path)
+            self.assertIn("feet_slide (-0.25 -> -0.3)", out.getvalue())
+            self.assertIn("+foot_clearance", out.getvalue())
+            self.assertIn("-hip_yaw_action", out.getvalue())
+            self.assertIn("track_lin_vel_xy_exp (params changed)", out.getvalue())
+            self.assertEqual(resumed.current_learning_iteration, 1)
+            self.assertEqual(resumed.alg.contract, live)
+            changes = resumed.alg.fusion_summary["resume_reward_changes"]
+            self.assertEqual(changes["feet_slide"]["before"]["weight"], -.25)
+            self.assertEqual(changes["feet_slide"]["after"]["weight"], -.30)
+            self.assertIsNone(changes["foot_clearance"]["before"])
+            self.assertIsNone(changes["hip_yaw_action"]["after"])
+            self.assertEqual(changes["track_lin_vel_xy_exp"]["after"]["params"], {"narrow_std": .4})
+            state = resumed.alg.state_dict()
+            for key in ("model_state_dict", "fusion_discriminator", "fusion_ppo_optimizer", "fusion_disc_optimizer"):
+                torch.testing.assert_close(state[key], saved[key])
+            for name, normalizer in resumed.normalizers.items():
+                torch.testing.assert_close(normalizer.state_dict(), saved[f"{name}_normalizer_state_dict"])
+            rollout(resumed)
+            losses, stats = resumed.alg.update(1)
+            self.assertEqual(stats["Commands/steps"], 12)
+            self.assertTrue(torch.isfinite(losses["total_loss"]))
+            resumed.current_learning_iteration = 2
+            new_path = Path(folder) / "model_2.pt"
+            resumed.save(new_path)
+            self.assertEqual(torch.load(new_path, weights_only=True)["fusion_contract"], live)
+            # Like train.py, start a fresh runner before loading the next file.
+            next_run = OnPolicyRunner(fixture(True), fusion_config(steps=6))
+            next_run.load(new_path)
+            self.assertEqual(next_run.current_learning_iteration, 2)
+            self.assertNotIn("resume_reward_changes", next_run.alg.fusion_summary)
+
+    def test_metrics_allow_removed_and_reordered_rewards(self):
+        env = FusionFixture().unwrapped
+        n = env.num_envs
+        for names, values, expected in (
+            (["new_term", "feet_slide", "hip_yaw_action", "track_lin_vel_xy_exp"],
+             [90., -3., -2., 4.], [-2., -3., 4.]),
+            (["new_term"], [90.], [0., 0., 0.]),
+        ):
+            env.reward_manager.active_terms = names
+            env.reward_manager._step_reward = torch.tensor(values).expand(n, -1)
+            metrics = DirectionMetrics(env, .7)
+            ids = torch.zeros(n, dtype=torch.long)
+            no = torch.zeros(n, dtype=torch.bool)
+            metrics.record(torch.zeros(n, 3), ids, ids, ~no, torch.zeros(n), no, no)
+            stats = metrics.summarize()
+            for key, rate in zip(("hip", "feet_slide", "tracking"), expected):
+                self.assertAlmostEqual(stats[f"Fusion/stand/start/{key}"].item(), rate * .7 * .02)
 
     def test_gradient_isolation_and_ablation(self):
         runner = OnPolicyRunner(FusionFixture(sequence_fraction=0.), fusion_config(style_scale=0.,

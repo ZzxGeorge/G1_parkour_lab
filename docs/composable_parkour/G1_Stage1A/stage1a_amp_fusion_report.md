@@ -22,7 +22,7 @@ Fusion 实验名为 `g1_unified_omni_loco_amp_fusion`，日志与导出在独立
 | `source/instinctlab/instinctlab/tasks/locomotion/config/g1/` | `omni_loco_amp_fusion_env_cfg.py` 定义独立运行环境、Train/Play 配置、动作与扫描检查。`agents/omni_loco_amp_fusion_cfg.py` 定义 Hydra 可配置的训练与回放参数 |
 | 同一任务包 `mdp/` | `fusion_commands.py` 管理普通指令和序列。`fusion_rewards.py` 实现双尺度跟踪、足底离地高度惩罚和双脚腾空约束。`fusion_rsi.py` 匹配并写入完整参考状态 |
 | `source/instinct_rl/instinct_rl/amp_fusion/` | `__init__.py`、`prepare.py`、`data.py`、`sampling.py`、`features.py`、`learner.py`、`metrics.py` 分别负责包入口、转换、读取、抽样、统一特征、判别器与回放、日志 |
-| 同一算法包 `algorithms/` | `omni_loco_amp_fusion.py` 继承通用 PPO，管理交互、优化和严格恢复 |
+| 同一算法包 `algorithms/` | `omni_loco_amp_fusion.py` 继承通用 PPO，管理交互、优化和续训兼容性检查 |
 | `scripts/tools/` | `prepare_amp_fusion.py`、`smoke_amp_fusion.sh` |
 | `scripts/instinct_rl/` | `check_amp_fusion_configs.py` 检查三套配置的隔离性。`eval_amp_fusion.py` 运行仿真。`amp_fusion_eval.py` 生成场景并独立计算指标 |
 | `scripts/tests/` | `test_amp_fusion_data.py`、`test_amp_fusion_env.py`、`test_amp_fusion_learner.py`、`test_amp_fusion_eval.py` |
@@ -163,7 +163,7 @@ Isaac 已计算 `r_task_step`。按 `[N,1]` 混合后只在 PPO 内处理一次 
 
 [G1 足底测点](https://github.com/unitreerobotics/unitree_rl_mjlab/blob/main/src/assets/robots/unitree_g1/xmls/g1.xml#L84-L135) 在左右踝滚转连杆局部坐标均为 (0.04, 0, −0.035) m。将偏移旋转到世界系得到 r，测点离地高度取连杆原点高度加 r 的竖直分量，再减环境原点高度。测点速度为连杆原点速度加 ω × r，包含转脚贡献。当前仅支持平地。用本地 Isaac Lab 配置类、四元数运算和 4096 个合成环境验证了指令门控下的转动代价。另用 256 组 Rev10 随机姿态和速度与 MuJoCo 点雅可比对照，未加权代价最大绝对误差低于 7 × 10⁻⁸。
 
-零指令关闭新项，原有静止姿态和足滑惩罚继续生效。单点速度接近零时，绕该点旋拧仍可能漏检。正式验证要对比双向原地转向、后退、侧移、站立和前进的足滑、单支撑占比、步频和跟踪误差，避免用双脚腾空率代替抬脚质量。旧权重可继续回放，新配方需要新训练。
+零指令关闭新项，原有静止姿态和足滑惩罚继续生效。单点速度接近零时，绕该点旋拧仍可能漏检。正式验证要对比双向原地转向、后退、侧移、站立和前进的足滑、单支撑占比、步频和跟踪误差，避免用双脚腾空率代替抬脚质量。旧 Fusion 权重可以直接采用新足部奖励续训。
 
 ## 4. 命令和参考状态初始化
 
@@ -191,7 +191,7 @@ Isaac 已计算 `r_task_step`。按 `[N,1]` 混合后只在 PPO 内处理一次 
 - 起步时间按 0.30 s 滑窗均速首次达到目标 50% 的窗口结束计。分列首秒进度、稳态有符号速度、正交漂移、偏航和固定初始朝向投影。刹停记录全停步期最大超调、停稳时间、停稳距离和后续漂移。停稳要求 0.30 s 窗内平面均速模小于 0.10 m/s，偏航绝对角速度均值小于 0.20 rad/s。
 - 评测接触采用 10 N 和两帧去抖，记录原始腾空、足滑、单/双支撑、同步落地、步频、步长、躯干角速度、动作变化及腕速。直接换向按换令前支撑分层，空组 N/A。专家数据没有真实接触力，未将 FK 推断当作实测。
 - 后退、左右侧移各 0.3/0.5 共六组，初筛要求存活、稳态沿令 70%–130% 且正交均速绝对值 ≤0.10 m/s，每组目标 ≥24/32。对比前进 0.5 和 1.0 的 RMSE、足滑、跌倒、腾空和同步落地。按最弱方向和前进退化共同筛选，跨配置不比较总 reward。
-- checkpoint 保存策略与价值网络、归一化、D 与 RMS、两个优化器、方法与训练契约、命令课程累计步、`iter`、`infos`。恢复用 `weights_only=True`，变更方法、数据或关键配置会报错。新仿真重新累积窗口和负例，恢复后的首帧与之前的 rollout 不相连。Play 只恢复推理需要的模型与归一化，不恢复 D 优化器。
+- checkpoint 保存策略与价值网络、归一化、D 与 RMS、两个优化器、方法与训练契约、命令课程累计步、`iter`、`infos`。恢复用 `weights_only=True`。按后续要求，仅允许 `fusion_contract.rewards` 不同。环境奖励由当前配置决定，差异写入 `params/fusion.yaml` 的 `resume_reward_changes`。其他训练契约字段仍严格匹配，包括任务与风格混合系数。方向统计按当前奖励名称选择列，删去的监测项按零贡献处理。新仿真重新累积窗口和负例，恢复后的首帧与之前的 rollout 不相连。Play 只恢复推理需要的模型与归一化，不恢复 D 优化器。
 
 ## 6. 验证记录和仍需验证的项目
 
@@ -205,7 +205,8 @@ Windows，Python 3.10.11，PyTorch 2.12.0+cpu。PyArrow 18.1.0 仅在独立的�
 | `python -B -m unittest discover -s scripts/tests -p 'test_amp_fusion*.py'` | **41/41**，数据 12、环境 8、学习与存档 11、评测 10 |
 | 真实数据重建、20 万抽样、10 万复位 | `--md-root` 和 `--fetch-md` 均通过。两个 MD 输入、17 个 WR 输入及缓存按 Git 暂存内容复核 |
 | 完整尺寸 CPU 冒烟 | 真实专家库，合成 32 环境 × 24 步 × 20 轮，随后恢复再跑 2 轮。首段 15,360 步耗时 16.730 s，约 918 合成步/s。最终分类 MSE 0.029398、原始 GP 0.007374、D 总损失 0.103140、PPO 总损失 −0.048919。仅供复现代码路径 |
-| 存档一致性 | 额外测试实际 `Runner.learn` 周期和最终存档，6 步/轮，第 2 轮恢复到第 4 轮，文件名、迭代和控制步一致。拒绝旧模型和不兼容配置。无数据 Play 和 368 维 TeacherAdapter 归一化与动作通过 `atol=rtol=1e-5` |
+| 存档一致性 | 额外测试实际 `Runner.learn` 周期和最终存档，6 步/轮，第 2 轮恢复到第 4 轮，文件名、迭代和控制步一致。拒绝非 Fusion 模型和不兼容配置。无数据 Play 和 368 维 TeacherAdapter 归一化与动作通过 `atol=rtol=1e-5` |
+| 跨奖励续训 | CPU 完整尺寸判别器与真实专家库，使用合成环境步。修改足滑权重、增删奖励、调整参数并重排后恢复，核对两个优化器、模型、归一化、课程和轮次，完成更新、另存和再次恢复。同步修改任一其他训练契约字段仍被拒绝 |
 | 命令和配置 | 在缺失 Kit 依赖用替身的环境中运行本地 Isaac Lab 配置及管理器定义，做配置隔离、复位、动作探针和短时钟验证。32 个未模拟跌倒的环境执行 48 步，A/B/C 为 12/12/8，共完成 32 个计划、148 段 |
 | 同协议评测 | 28 × 32 理想合成场景有效 390,400 控制步。异常截断、支撑分组、刹停、归因、角度跨界、对照拒绝、无覆盖输出和镜头测试通过 |
 | 脚本 | `bash -n scripts/tools/smoke_amp_fusion.sh` 与执行手册 11 段 Bash 语法通过，`git diff --cached --check` 通过 |
