@@ -39,6 +39,7 @@ from .vae_distill import VaeDistill
 from .vae_ppo_distill import MultiTeacherVaePpoDistill, VaePpoDistill
 from .wasabi import WasabiAlgoMixin, WasabiPPO
 from .omni_loco_amp import OmniLocoAmpPPO
+from .omni_loco_amp_fusion import OmniLocoAmpFusionPPO
 
 
 class WasabiEstimatorPPO(WasabiAlgoMixin, EstimatorPPO):
@@ -63,5 +64,6 @@ __all__ = [
     "MultiTeacherVaePpoDistill",
     "WasabiPPO",
     "OmniLocoAmpPPO",
+    "OmniLocoAmpFusionPPO",
     "WasabiEstimatorPPO",
 ]

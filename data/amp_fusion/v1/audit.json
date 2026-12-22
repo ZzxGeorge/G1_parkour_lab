@@ -1,0 +1,559 @@
+{
+  "expert_sampling": "stratified",
+  "beta": 0.5,
+  "window_count": 29714,
+  "bucket_counts": {
+    "WR": {
+      "forward": 1099,
+      "run": 1055,
+      "back_low": 199,
+      "back_other": 1029,
+      "left_low": 34,
+      "left_other": 446,
+      "right_low": 130,
+      "right_other": 344,
+      "pivot": 212,
+      "turn": 831,
+      "stand": 1559,
+      "other": 428
+    },
+    "MD": {
+      "forward": 5718,
+      "run": 704,
+      "back_low": 643,
+      "back_other": 2427,
+      "left_low": 2237,
+      "left_other": 1165,
+      "right_low": 2211,
+      "right_other": 1212,
+      "pivot": 3066,
+      "turn": 158,
+      "stand": 1728,
+      "other": 1079
+    }
+  },
+  "missing_buckets": [],
+  "source_probabilities": {
+    "WR": 0.35203107427713237,
+    "MD": 0.6479689257228547
+  },
+  "bucket_probabilities": {
+    "forward": 0.22999999999998197,
+    "run": 0.04999999999999825,
+    "back_low": 0.12000000000000323,
+    "back_other": 0.05000000000000308,
+    "left_low": 0.07999999999999975,
+    "left_other": 0.04000000000000026,
+    "right_low": 0.07999999999999846,
+    "right_other": 0.03999999999999918,
+    "pivot": 0.07999999999999606,
+    "turn": 0.0799999999999996,
+    "stand": 0.06999999999999894,
+    "other": 0.08000000000000164
+  },
+  "fingerprint": "64e82a7f989bb051f5a75ddfedf40f28bafff98b3d8675aef6887152661cbb98",
+  "version": "g1_wr_md_v1",
+  "feature_version": "g1_fusion_4x58_v1",
+  "fps": 50,
+  "frames": 30218,
+  "clips": {
+    "WR": 17,
+    "MD": 151
+  },
+  "rejected": 9,
+  "reset_frames": 30050,
+  "rejected_clips": [
+    {
+      "source": "MD",
+      "episode": 137,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01866.csv#frames=3360:3721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "joint_limit",
+          "frame": 56,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274681091308594,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 57,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274619102478027,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 58,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274360418319702,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 59,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.627418041229248,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 60,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273900270462036,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 61,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273219585418701,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 62,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6272900104522705,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 63,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.627336025238037,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 64,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273279190063477,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 65,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273399591445923,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 66,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273901462554932,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 67,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6179399490356445,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 68,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6148380041122437,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_elbow_joint",
+          "value": 0.6643739938735962,
+          "next_value": 1.5279240608215332,
+          "speed_rad_s": 43.17750334739685
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_wrist_roll_joint",
+          "value": 0.5962430238723755,
+          "next_value": 1.6778720617294312,
+          "speed_rad_s": 54.08145189285278
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_wrist_yaw_joint",
+          "value": -0.061214201152324677,
+          "next_value": -1.6274681091308594,
+          "speed_rad_s": 78.31269539892673
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 66,
+          "next_frame": 67,
+          "joint": "left_elbow_joint",
+          "value": 1.4946980476379395,
+          "next_value": 0.4908299744129181,
+          "speed_rad_s": 50.19340366125107
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 152,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=01",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 153,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=02",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 154,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=03",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 155,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=04",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 156,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=05",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 157,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=06",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 158,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=07",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 159,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=08",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    }
+  ],
+  "draw_audit": {
+    "seed": 42,
+    "samples": 200000,
+    "source_draws": {
+      "WR": 70582,
+      "MD": 129418
+    },
+    "source_fractions": {
+      "WR": 0.35291,
+      "MD": 0.64709
+    },
+    "max_source_error": 0.0008789257228676295,
+    "bucket_draws": {
+      "forward": 46114,
+      "run": 10013,
+      "back_low": 23982,
+      "back_other": 9902,
+      "left_low": 16143,
+      "left_other": 8001,
+      "right_low": 15762,
+      "right_other": 7979,
+      "pivot": 16202,
+      "turn": 16227,
+      "stand": 13809,
+      "other": 15866
+    },
+    "bucket_fractions": {
+      "forward": 0.23057,
+      "run": 0.050065,
+      "back_low": 0.11991,
+      "back_other": 0.04951,
+      "left_low": 0.080715,
+      "left_other": 0.040005,
+      "right_low": 0.07881,
+      "right_other": 0.039895,
+      "pivot": 0.08101,
+      "turn": 0.081135,
+      "stand": 0.069045,
+      "other": 0.07933
+    },
+    "max_bucket_error": 0.0011899999999984562,
+    "clip_draws": {
+      "0": 2682,
+      "1": 10617,
+      "2": 1937,
+      "3": 2504,
+      "4": 3395,
+      "5": 2977,
+      "6": 2933,
+      "7": 2921,
+      "8": 2526,
+      "9": 1456,
+      "10": 4750,
+      "11": 5903,
+      "12": 5624,
+      "13": 4405,
+      "14": 4896,
+      "15": 5369,
+      "16": 5687,
+      "17": 381,
+      "18": 404,
+      "19": 417,
+      "20": 414,
+      "21": 358,
+      "22": 391,
+      "23": 451,
+      "24": 351,
+      "25": 446,
+      "26": 468,
+      "27": 327,
+      "28": 359,
+      "29": 325,
+      "30": 348,
+      "31": 347,
+      "32": 1157,
+      "33": 1600,
+      "34": 1487,
+      "35": 2416,
+      "36": 3583,
+      "37": 3480,
+      "38": 2513,
+      "39": 1745,
+      "40": 1083,
+      "41": 698,
+      "42": 692,
+      "43": 755,
+      "44": 805,
+      "45": 976,
+      "46": 902,
+      "47": 974,
+      "48": 787,
+      "49": 911,
+      "50": 962,
+      "51": 937,
+      "52": 984,
+      "53": 955,
+      "54": 953,
+      "55": 935,
+      "56": 903,
+      "57": 856,
+      "58": 841,
+      "59": 939,
+      "60": 857,
+      "61": 901,
+      "62": 880,
+      "63": 895,
+      "64": 917,
+      "65": 884,
+      "66": 856,
+      "67": 919,
+      "68": 1023,
+      "69": 876,
+      "70": 884,
+      "71": 979,
+      "72": 855,
+      "73": 897,
+      "74": 897,
+      "75": 875,
+      "76": 886,
+      "77": 947,
+      "78": 918,
+      "79": 952,
+      "80": 895,
+      "81": 962,
+      "82": 961,
+      "83": 945,
+      "84": 769,
+      "85": 577,
+      "86": 648,
+      "87": 564,
+      "88": 599,
+      "89": 636,
+      "90": 788,
+      "91": 752,
+      "92": 762,
+      "93": 661,
+      "94": 772,
+      "95": 717,
+      "96": 791,
+      "97": 822,
+      "98": 877,
+      "99": 877,
+      "100": 881,
+      "101": 934,
+      "102": 998,
+      "103": 930,
+      "104": 903,
+      "105": 932,
+      "106": 980,
+      "107": 941,
+      "108": 901,
+      "109": 922,
+      "110": 896,
+      "111": 991,
+      "112": 742,
+      "113": 931,
+      "114": 823,
+      "115": 799,
+      "116": 927,
+      "117": 1018,
+      "118": 1057,
+      "119": 1038,
+      "120": 1014,
+      "121": 1026,
+      "122": 1022,
+      "123": 1062,
+      "124": 1001,
+      "125": 1015,
+      "126": 907,
+      "127": 848,
+      "128": 829,
+      "129": 744,
+      "130": 794,
+      "131": 775,
+      "132": 793,
+      "133": 745,
+      "134": 624,
+      "135": 684,
+      "136": 647,
+      "137": 772,
+      "138": 671,
+      "139": 699,
+      "140": 826,
+      "141": 801,
+      "142": 1105,
+      "143": 540,
+      "144": 730,
+      "145": 794,
+      "146": 581,
+      "147": 733,
+      "148": 700,
+      "149": 587,
+      "150": 662,
+      "151": 735,
+      "152": 549,
+      "153": 663,
+      "154": 594,
+      "155": 538,
+      "156": 565,
+      "157": 612,
+      "158": 676,
+      "159": 626,
+      "160": 712,
+      "161": 720,
+      "162": 684,
+      "163": 580,
+      "164": 664,
+      "165": 717,
+      "166": 680,
+      "167": 739
+    },
+    "max_clip_fraction": 0.053085
+  }
+}

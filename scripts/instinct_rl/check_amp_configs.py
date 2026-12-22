@@ -61,9 +61,10 @@ def check_configs():
         check.assertEqual(cmd.asset_name, "robot")
         check.assertEqual((cmd.heading_control_stiffness, cmd.debug_vis), (0.5, True))
         check.assertEqual((cmd.rel_standing_envs, cmd.rel_heading_envs, cmd.heading_command), (0.15, 0.0, False))
-        check.assertEqual(cmd.ranges.lin_vel_x, (-0.5, 1.5 if amp else 1.0))
-        check.assertEqual(cmd.ranges.lin_vel_y, (-0.5, 0.5))
-        check.assertEqual(cmd.ranges.ang_vel_z, (-1.5, 1.5))
+        # CmdV4 expanded its envelope at 9994545. The original PPO stayed unchanged.
+        check.assertEqual(cmd.ranges.lin_vel_x, (-0.7, 1.5) if amp else (-0.5, 1.0))
+        check.assertEqual(cmd.ranges.lin_vel_y, (-0.7, 0.7) if amp else (-0.5, 0.5))
+        check.assertEqual(cmd.ranges.ang_vel_z, (-1.57, 1.57) if amp else (-1.5, 1.5))
         check.assertEqual(cmd.ranges.heading, None if amp else (-math.pi, math.pi))
         check.assertEqual(cmd.resampling_time_range, (5.0, 10.0) if amp else (10.0, 10.0))
         if amp:

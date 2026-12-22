@@ -1,0 +1,734 @@
+{
+  "validation": "CPU configclass and manager term classes from local Isaac Lab 2.3.x. Loaded project AMP and Fusion config definitions with scene, registry, and unavailable Kit dependencies stubbed. No simulated forces or policy returns. Run scripts/instinct_rl/check_amp_fusion_configs.py --headless --output <new-path> for the live registration check.",
+  "stage": "pre-scene config defaults",
+  "note": "All weights are rates before dt=0.02 and the Fusion task multiplier 0.70. Entity selectors retain names. Weight zero disables a term.",
+  "terms": {
+    "track_lin_vel_xy_exp": {
+      "amp": {
+        "func": "track_lin_vel_xy_yaw_frame_exp",
+        "params": {
+          "command_name": "base_velocity",
+          "std": 0.5
+        },
+        "weight": 1.0
+      },
+      "fusion": {
+        "func": "dual_speed_tracking",
+        "params": {
+          "command_name": "base_velocity",
+          "narrow_std": 0.35,
+          "broad_std": 0.5
+        },
+        "weight": 1.5
+      },
+      "changed": true
+    },
+    "track_ang_vel_z_exp": {
+      "amp": {
+        "func": "track_ang_vel_z_world_exp",
+        "params": {
+          "command_name": "base_velocity",
+          "std": 0.5
+        },
+        "weight": 1.0
+      },
+      "fusion": {
+        "func": "track_ang_vel_z_world_exp",
+        "params": {
+          "command_name": "base_velocity",
+          "std": 0.5
+        },
+        "weight": 1.0
+      },
+      "changed": false
+    },
+    "lin_vel_z_l2": {
+      "amp": {
+        "func": "lin_vel_z_l2",
+        "params": {},
+        "weight": -1.0
+      },
+      "fusion": {
+        "func": "lin_vel_z_l2",
+        "params": {},
+        "weight": -1.0
+      },
+      "changed": false
+    },
+    "ang_vel_xy_l2": {
+      "amp": {
+        "func": "ang_vel_xy_l2",
+        "params": {},
+        "weight": -0.05
+      },
+      "fusion": {
+        "func": "ang_vel_xy_l2",
+        "params": {},
+        "weight": -0.05
+      },
+      "changed": false
+    },
+    "energy": {
+      "amp": {
+        "func": "joint_power",
+        "params": {},
+        "weight": -0.001
+      },
+      "fusion": {
+        "func": "joint_power",
+        "params": {},
+        "weight": -0.001
+      },
+      "changed": false
+    },
+    "dof_acc_l2": {
+      "amp": {
+        "func": "joint_acc_l2",
+        "params": {},
+        "weight": -2.5e-07
+      },
+      "fusion": {
+        "func": "joint_acc_l2",
+        "params": {},
+        "weight": -2.5e-07
+      },
+      "changed": false
+    },
+    "action_rate_l2": {
+      "amp": {
+        "func": "action_rate_l2",
+        "params": {},
+        "weight": -0.01
+      },
+      "fusion": {
+        "func": "action_rate_l2",
+        "params": {},
+        "weight": -0.01
+      },
+      "changed": false
+    },
+    "undesired_contacts": {
+      "amp": {
+        "func": "undesired_contacts",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              ".*_knee_link",
+              ".*_shoulder_roll_link",
+              ".*_elbow_link",
+              "pelvis",
+              "torso_link",
+              ".*_wrist_.*_link"
+            ],
+            "preserve_order": false
+          },
+          "threshold": 1.0
+        },
+        "weight": -1.0
+      },
+      "fusion": {
+        "func": "undesired_contacts",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              ".*_knee_link",
+              ".*_shoulder_roll_link",
+              ".*_elbow_link",
+              "pelvis",
+              "torso_link",
+              ".*_wrist_.*_link"
+            ],
+            "preserve_order": false
+          },
+          "threshold": 1.0
+        },
+        "weight": -1.0
+      },
+      "changed": false
+    },
+    "body_orientation_l2": {
+      "amp": {
+        "func": "body_orientation_l2",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": "torso_link",
+            "preserve_order": false
+          }
+        },
+        "weight": -2.0
+      },
+      "fusion": {
+        "func": "body_orientation_l2",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": "torso_link",
+            "preserve_order": false
+          }
+        },
+        "weight": -2.0
+      },
+      "changed": false
+    },
+    "flat_orientation_l2": {
+      "amp": {
+        "func": "flat_orientation_l2",
+        "params": {},
+        "weight": -1.0
+      },
+      "fusion": {
+        "func": "flat_orientation_l2",
+        "params": {},
+        "weight": -1.0
+      },
+      "changed": false
+    },
+    "termination_penalty": {
+      "amp": {
+        "func": "termination_penalty",
+        "params": {},
+        "weight": -200.0
+      },
+      "fusion": {
+        "func": "termination_penalty",
+        "params": {},
+        "weight": -200.0
+      },
+      "changed": false
+    },
+    "feet_slide": {
+      "amp": {
+        "func": "feet_slide",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          }
+        },
+        "weight": -0.25
+      },
+      "fusion": {
+        "func": "feet_slide",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          }
+        },
+        "weight": -0.25
+      },
+      "changed": false
+    },
+    "feet_force": {
+      "amp": {
+        "func": "excess_foot_load",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "threshold": 500.0,
+          "cap": 400.0
+        },
+        "weight": -0.003
+      },
+      "fusion": {
+        "func": "excess_foot_load",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "threshold": 500.0,
+          "cap": 400.0
+        },
+        "weight": -0.003
+      },
+      "changed": false
+    },
+    "feet_too_near": {
+      "amp": {
+        "func": "feet_too_near",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "threshold": 0.16
+        },
+        "weight": -2.0
+      },
+      "fusion": {
+        "func": "feet_too_near",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "threshold": 0.16
+        },
+        "weight": -2.0
+      },
+      "changed": false
+    },
+    "feet_stumble": {
+      "amp": {
+        "func": "feet_stumble",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          }
+        },
+        "weight": -2.0
+      },
+      "fusion": {
+        "func": "feet_stumble",
+        "params": {
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          }
+        },
+        "weight": -2.0
+      },
+      "changed": false
+    },
+    "dof_pos_limits": {
+      "amp": {
+        "func": "joint_pos_limits",
+        "params": {},
+        "weight": -2.0
+      },
+      "fusion": {
+        "func": "joint_pos_limits",
+        "params": {},
+        "weight": -2.0
+      },
+      "changed": false
+    },
+    "joint_deviation_hip": {
+      "amp": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_yaw_joint",
+              "(left|right)_hip_roll_joint",
+              "waist_yaw_joint",
+              "waist_roll_joint",
+              "waist_pitch_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 1.0
+        },
+        "weight": -0.15
+      },
+      "fusion": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_yaw_joint",
+              "(left|right)_hip_roll_joint",
+              "waist_yaw_joint",
+              "waist_roll_joint",
+              "waist_pitch_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 1.0
+        },
+        "weight": -0.15
+      },
+      "changed": false
+    },
+    "joint_deviation_arms": {
+      "amp": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_shoulder_pitch_joint",
+              "(left|right)_shoulder_roll_joint",
+              "(left|right)_shoulder_yaw_joint",
+              "(left|right)_elbow_joint",
+              "(left|right)_wrist_roll_joint",
+              "(left|right)_wrist_pitch_joint",
+              "(left|right)_wrist_yaw_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 1.0
+        },
+        "weight": -0.1
+      },
+      "fusion": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_shoulder_pitch_joint",
+              "(left|right)_shoulder_roll_joint",
+              "(left|right)_shoulder_yaw_joint",
+              "(left|right)_elbow_joint",
+              "(left|right)_wrist_roll_joint",
+              "(left|right)_wrist_pitch_joint",
+              "(left|right)_wrist_yaw_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 1.0
+        },
+        "weight": -0.1
+      },
+      "changed": false
+    },
+    "joint_deviation_legs": {
+      "amp": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_pitch_joint",
+              "(left|right)_knee_joint",
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 0.42
+        },
+        "weight": -0.05
+      },
+      "fusion": {
+        "func": "idle_posture",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_pitch_joint",
+              "(left|right)_knee_joint",
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          },
+          "command_name": "base_velocity",
+          "threshold": 0.1,
+          "pose_scale": 0.42
+        },
+        "weight": -0.05
+      },
+      "changed": false
+    },
+    "ankle_torque": {
+      "amp": {
+        "func": "joint_torques_l2",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.0001
+      },
+      "fusion": {
+        "func": "joint_torques_l2",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.0001
+      },
+      "changed": false
+    },
+    "ankle_action": {
+      "amp": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.001
+      },
+      "fusion": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_ankle_pitch_joint",
+              "(left|right)_ankle_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.001
+      },
+      "changed": false
+    },
+    "hip_roll_action": {
+      "amp": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.3
+      },
+      "fusion": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_roll_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.3
+      },
+      "changed": false
+    },
+    "hip_yaw_action": {
+      "amp": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_yaw_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.2
+      },
+      "fusion": {
+        "func": "joint_action_l1",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "joint_names": [
+              "(left|right)_hip_yaw_joint"
+            ],
+            "preserve_order": false
+          }
+        },
+        "weight": -0.2
+      },
+      "changed": false
+    },
+    "feet_y_distance": {
+      "amp": {
+        "func": "feet_y_distance",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "command_name": "base_velocity",
+          "minimum": 0.15,
+          "maximum": 0.25,
+          "lateral_threshold": 0.1,
+          "yaw_threshold": 0.35
+        },
+        "weight": -2.0
+      },
+      "fusion": {
+        "func": "feet_y_distance",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "command_name": "base_velocity",
+          "minimum": 0.15,
+          "maximum": 0.25,
+          "lateral_threshold": 0.1,
+          "yaw_threshold": 0.35
+        },
+        "weight": -2.0
+      },
+      "changed": false
+    },
+    "foot_clearance_reward": {
+      "amp": {
+        "func": "foot_clearance_reward",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "command_name": "base_velocity",
+          "target_height": 0.08,
+          "std": 0.05,
+          "tanh_mult": 2.0
+        },
+        "weight": 0.5
+      },
+      "fusion": {
+        "func": "foot_clearance_reward",
+        "params": {
+          "asset_cfg": {
+            "name": "robot",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "command_name": "base_velocity",
+          "target_height": 0.08,
+          "std": 0.05,
+          "tanh_mult": 2.0
+        },
+        "weight": 0.0
+      },
+      "changed": true
+    },
+    "flight_low_speed": {
+      "amp": null,
+      "fusion": {
+        "func": "flight_low_speed",
+        "params": {
+          "command_name": "base_velocity",
+          "sensor_cfg": {
+            "name": "contact_forces",
+            "body_names": [
+              "left_ankle_roll_link",
+              "right_ankle_roll_link"
+            ],
+            "preserve_order": true
+          },
+          "speed_range": [
+            0.1,
+            0.75
+          ],
+          "yaw_limit": 0.35,
+          "minimum_air_time": 0.06
+        },
+        "weight": -1.0
+      },
+      "changed": true
+    }
+  }
+}

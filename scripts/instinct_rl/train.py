@@ -254,6 +254,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         # prevent dumping the config in non-rank-0 process
         dump_yaml(os.path.join(log_dir, "params", "env.yaml"), env_cfg)
         dump_yaml(os.path.join(log_dir, "params", "agent.yaml"), agent_cfg)
+        if hasattr(runner.alg, "fusion_summary"):
+            dump_yaml(os.path.join(log_dir, "params", "fusion.yaml"), runner.alg.fusion_summary)
 
     if args_cli.cprofile:
         import cProfile

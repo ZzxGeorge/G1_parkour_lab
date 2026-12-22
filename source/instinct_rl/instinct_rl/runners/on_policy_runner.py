@@ -173,6 +173,10 @@ class OnPolicyRunner:
             store_code_state(self.log_dir, self.git_status_repos)
         start_iter = self.current_learning_iteration
         tot_iter = self.current_learning_iteration + num_learning_iterations
+        # Fusion checkpoints must agree with the number of completed control
+        # steps. Existing experiments retain their zero-based periodic names.
+        completed_saves = getattr(self.alg, "save_completed_iterations", False)
+        rollout_log = getattr(self.alg, "rollout_log", None)
         tot_start_time = time.time()
         start = time.time()
         while self.current_learning_iteration < tot_iter:
@@ -191,6 +195,9 @@ class OnPolicyRunner:
                             ep_infos.append(infos["log"])
                         cur_reward_sum += rewards
                         cur_episode_length += 1
+                        if rollout_log is not None:
+                            rollout_log.record(rewards, dones, cur_reward_sum, cur_episode_length)
+                            continue
                         new_ids = (dones > 0).nonzero(as_tuple=False)[:, 0]
                         for i in range(self.env.num_rewards):
                             rframebuffer[i].extend(rewards[dones < 1][:, i].cpu().numpy().tolist())
@@ -199,6 +206,8 @@ class OnPolicyRunner:
                         cur_reward_sum[new_ids] = 0
                         cur_episode_length[new_ids] = 0
 
+                if self.log_dir is not None and rollout_log is not None:
+                    rollout_log.flush(rframebuffer, rewbuffer, lenbuffer)
                 stop = time.time()
                 collection_time = stop - start
 
@@ -216,14 +225,18 @@ class OnPolicyRunner:
             learn_time = stop - start
             if self.log_dir is not None and self.current_learning_iteration % self.log_interval == 0:
                 self.log(locals())
+            if completed_saves:
+                self.current_learning_iteration += 1
             if (
                 self.current_learning_iteration % self.save_interval == 0
                 and self.current_learning_iteration > start_iter
+                and self.current_learning_iteration < tot_iter
             ):
                 self.save(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))
             ep_infos.clear()
             step_infos.clear()
-            self.current_learning_iteration = self.current_learning_iteration + 1
+            if not completed_saves:
+                self.current_learning_iteration += 1
             start = time.time()
 
         self.save(os.path.join(self.log_dir, f"model_{self.current_learning_iteration}.pt"))

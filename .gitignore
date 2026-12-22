@@ -2,6 +2,8 @@
 /php_parkour/
 /.local_archive/
 /tmp/
+/.cache/g1_amp_fusion/
+/.cache/fusion_tools/
 /output/
 /outputs/
 logs/

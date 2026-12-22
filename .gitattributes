@@ -6,6 +6,9 @@
 *.toml text eol=lf
 *.urdf text eol=lf
 *.npz binary
+data/amp_fusion/motiondecode/** -text
+data/amp_fusion/**/*.parquet binary
+data/amp_fusion/v1/*.json text eol=lf
 *.npy binary
 *.bin binary
 *.stl binary

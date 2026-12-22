@@ -1,0 +1,1825 @@
+{
+  "version": "g1_wr_md_v1",
+  "feature_version": "g1_fusion_4x58_v1",
+  "fps": 50,
+  "joint_order": [
+    "left_hip_pitch_joint",
+    "right_hip_pitch_joint",
+    "waist_yaw_joint",
+    "left_hip_roll_joint",
+    "right_hip_roll_joint",
+    "waist_roll_joint",
+    "left_hip_yaw_joint",
+    "right_hip_yaw_joint",
+    "waist_pitch_joint",
+    "left_knee_joint",
+    "right_knee_joint",
+    "left_shoulder_pitch_joint",
+    "right_shoulder_pitch_joint",
+    "left_ankle_pitch_joint",
+    "right_ankle_pitch_joint",
+    "left_shoulder_roll_joint",
+    "right_shoulder_roll_joint",
+    "left_ankle_roll_joint",
+    "right_ankle_roll_joint",
+    "left_shoulder_yaw_joint",
+    "right_shoulder_yaw_joint",
+    "left_elbow_joint",
+    "right_elbow_joint",
+    "left_wrist_roll_joint",
+    "right_wrist_roll_joint",
+    "left_wrist_pitch_joint",
+    "right_wrist_pitch_joint",
+    "left_wrist_yaw_joint",
+    "right_wrist_yaw_joint"
+  ],
+  "quaternion_order": "wxyz",
+  "sources": {
+    "WR": {
+      "repo": "https://github.com/ccrpRepo/AMP_mjlab",
+      "revision": "6c7a2947fccc973e4af8e6d90e550400f1b6fcfc",
+      "files": {
+        "arc_jog_left_loop_002__A029.npz": {
+          "bytes": 620034,
+          "sha256": "405fda737fcd33132543960bd2c584ac69f37ba55a88c7ba6671bd39fa4d8d10"
+        },
+        "arc_walk_left_loop_001__A029.npz": {
+          "bytes": 1114626,
+          "sha256": "23b324482407d32505f2a901bddbe58dec1b77115d133513d568b20384b0ad84"
+        },
+        "idle_turn_270_001__A048.npz": {
+          "bytes": 535810,
+          "sha256": "9c873d0081c7788083fb13da97cc573547d3bf73fe4c5ba2b0483f1e52a33593"
+        },
+        "idle_turn_360_001__A047.npz": {
+          "bytes": 666626,
+          "sha256": "a38e98408a64ed8d063bcfdf107de04f3cb2b75fb8ddf2627f75ddfdae81b504"
+        },
+        "jog_arc_cw_loop_004__A045.npz": {
+          "bytes": 795650,
+          "sha256": "22ebd40ac1f57c1b9a9eb43b1552f4c6e5ff1f86ba8f5adc5d709a1e7d408e9d"
+        },
+        "jog_backward_loop_002__A022.npz": {
+          "bytes": 516098,
+          "sha256": "90836078c8f644e6a6d5b9cf5ae82cf85b2982808b220d7548faff091abe7fad"
+        },
+        "jog_backward_loop_003__A023.npz": {
+          "bytes": 512514,
+          "sha256": "586d2d4d7399faff1f5346a28ad21c4545edd936f0845440deb32b1dc7d266e7"
+        },
+        "jog_forward_loop_003__A021.npz": {
+          "bytes": 720386,
+          "sha256": "50dd0d8a98cdb7fab7b4050fbba9b8099a37f66413a6b381459d9a17b76b56c1"
+        },
+        "jog_forward_loop_003__A022.npz": {
+          "bytes": 514306,
+          "sha256": "e3f235d904dbadd6e82ef4851d959842b3b6e10f162f33a86cc156e508af538f"
+        },
+        "step_rotate_idle_000_002__A026.npz": {
+          "bytes": 467714,
+          "sha256": "c1951233084fc6c9cd0e2ce2655af2b3543fc2441fd2a1a374e2d2f71dc88016"
+        },
+        "walk_arc_cw_loop_002__A046.npz": {
+          "bytes": 523266,
+          "sha256": "f9a3730e955a2859402549b88735ccc5d436a3c67f470a10e04c7650c59c35ea"
+        },
+        "walk_backward_loop_001__A022.npz": {
+          "bytes": 933634,
+          "sha256": "8918acf02c3ad19c339204398dd99b390a6b168f53ca803329dfa7e98be4117a"
+        },
+        "walk_backward_loop_001__A024.npz": {
+          "bytes": 1308162,
+          "sha256": "fc19bc5044222ac9ca6dfc77c1c1b63788cc77e759643c77023aee31fef6dd3b"
+        },
+        "walk_forward_loop_002__A022.npz": {
+          "bytes": 817154,
+          "sha256": "dc1eba2d7f124d99d058562072a2376bcf123ec52b7c2b565abd723c3f688e1f"
+        },
+        "walk_forward_loop_002__A024.npz": {
+          "bytes": 865538,
+          "sha256": "25149b69debf5f015379ead46ed1e709cb052e96dbf974865ea2e2a66bf1be0f"
+        },
+        "walk_sideway_left_loop_002__A021.npz": {
+          "bytes": 1279490,
+          "sha256": "5f27f663887ab6367d1d798931d05eec6d0b54cf95b97550aa2380015f0682f8"
+        },
+        "walk_sideway_right_loop_001__A022.npz": {
+          "bytes": 1130754,
+          "sha256": "6b7a024e9344d8667b5bec926eecef977c0788666283924e556690a62f42252e"
+        }
+      },
+      "path": "src/assets/motions/g1/amp/WalkandRun"
+    },
+    "MD": {
+      "repo": "https://github.com/zitongbai/legged_lab",
+      "revision": "4a51f6b37547e84de53f6a430c76b940c09fb01c",
+      "files": {
+        "meta/info.json": {
+          "bytes": 4097,
+          "sha256": "cb7a7742a9e934124060de103a5d79fc3f7e0c4c67a4c58cc28020bc7c20b286"
+        },
+        "data/chunk-000/file-000.parquet": {
+          "bytes": 8431196,
+          "sha256": "afd35359c407f894f9920656b9f45c72cd944656747fd34ac4a99e0bad045bb2"
+        }
+      },
+      "path": "datasets/lerobotv3_data/g1_amp_motiondecode_50hz"
+    }
+  },
+  "clips": [
+    {
+      "source": "WR",
+      "episode": "arc_jog_left_loop_002__A029",
+      "motion_id": "arc_jog_left_loop_002__A029.npz",
+      "path": "arc_jog_left_loop_002__A029.npz",
+      "frames": 345,
+      "windows": 342
+    },
+    {
+      "source": "WR",
+      "episode": "arc_walk_left_loop_001__A029",
+      "motion_id": "arc_walk_left_loop_001__A029.npz",
+      "path": "arc_walk_left_loop_001__A029.npz",
+      "frames": 621,
+      "windows": 618
+    },
+    {
+      "source": "WR",
+      "episode": "idle_turn_270_001__A048",
+      "motion_id": "idle_turn_270_001__A048.npz",
+      "path": "idle_turn_270_001__A048.npz",
+      "frames": 298,
+      "windows": 295
+    },
+    {
+      "source": "WR",
+      "episode": "idle_turn_360_001__A047",
+      "motion_id": "idle_turn_360_001__A047.npz",
+      "path": "idle_turn_360_001__A047.npz",
+      "frames": 371,
+      "windows": 368
+    },
+    {
+      "source": "WR",
+      "episode": "jog_arc_cw_loop_004__A045",
+      "motion_id": "jog_arc_cw_loop_004__A045.npz",
+      "path": "jog_arc_cw_loop_004__A045.npz",
+      "frames": 443,
+      "windows": 440
+    },
+    {
+      "source": "WR",
+      "episode": "jog_backward_loop_002__A022",
+      "motion_id": "jog_backward_loop_002__A022.npz",
+      "path": "jog_backward_loop_002__A022.npz",
+      "frames": 287,
+      "windows": 284
+    },
+    {
+      "source": "WR",
+      "episode": "jog_backward_loop_003__A023",
+      "motion_id": "jog_backward_loop_003__A023.npz",
+      "path": "jog_backward_loop_003__A023.npz",
+      "frames": 285,
+      "windows": 282
+    },
+    {
+      "source": "WR",
+      "episode": "jog_forward_loop_003__A021",
+      "motion_id": "jog_forward_loop_003__A021.npz",
+      "path": "jog_forward_loop_003__A021.npz",
+      "frames": 401,
+      "windows": 398
+    },
+    {
+      "source": "WR",
+      "episode": "jog_forward_loop_003__A022",
+      "motion_id": "jog_forward_loop_003__A022.npz",
+      "path": "jog_forward_loop_003__A022.npz",
+      "frames": 286,
+      "windows": 283
+    },
+    {
+      "source": "WR",
+      "episode": "step_rotate_idle_000_002__A026",
+      "motion_id": "step_rotate_idle_000_002__A026.npz",
+      "path": "step_rotate_idle_000_002__A026.npz",
+      "frames": 260,
+      "windows": 257
+    },
+    {
+      "source": "WR",
+      "episode": "walk_arc_cw_loop_002__A046",
+      "motion_id": "walk_arc_cw_loop_002__A046.npz",
+      "path": "walk_arc_cw_loop_002__A046.npz",
+      "frames": 291,
+      "windows": 288
+    },
+    {
+      "source": "WR",
+      "episode": "walk_backward_loop_001__A022",
+      "motion_id": "walk_backward_loop_001__A022.npz",
+      "path": "walk_backward_loop_001__A022.npz",
+      "frames": 520,
+      "windows": 517
+    },
+    {
+      "source": "WR",
+      "episode": "walk_backward_loop_001__A024",
+      "motion_id": "walk_backward_loop_001__A024.npz",
+      "path": "walk_backward_loop_001__A024.npz",
+      "frames": 729,
+      "windows": 726
+    },
+    {
+      "source": "WR",
+      "episode": "walk_forward_loop_002__A022",
+      "motion_id": "walk_forward_loop_002__A022.npz",
+      "path": "walk_forward_loop_002__A022.npz",
+      "frames": 455,
+      "windows": 452
+    },
+    {
+      "source": "WR",
+      "episode": "walk_forward_loop_002__A024",
+      "motion_id": "walk_forward_loop_002__A024.npz",
+      "path": "walk_forward_loop_002__A024.npz",
+      "frames": 482,
+      "windows": 479
+    },
+    {
+      "source": "WR",
+      "episode": "walk_sideway_left_loop_002__A021",
+      "motion_id": "walk_sideway_left_loop_002__A021.npz",
+      "path": "walk_sideway_left_loop_002__A021.npz",
+      "frames": 713,
+      "windows": 710
+    },
+    {
+      "source": "WR",
+      "episode": "walk_sideway_right_loop_001__A022",
+      "motion_id": "walk_sideway_right_loop_001__A022.npz",
+      "path": "walk_sideway_right_loop_001__A022.npz",
+      "frames": 630,
+      "windows": 627
+    },
+    {
+      "source": "MD",
+      "episode": 0,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00930.csv#frames=600:961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 1,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00212.csv#frames=1140:1501",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 2,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00487.csv#frames=1320:1681",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 3,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00169.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 4,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01003.csv#frames=480:841",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 5,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00211.csv#frames=1200:1561",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 6,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00486.csv#frames=1200:1561",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 7,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00979.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 8,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00382.csv#frames=480:841",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 9,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00381.csv#frames=1320:1681",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 10,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_01064.csv#frames=1020:1381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 11,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_01010.csv#frames=1440:1801",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 12,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00802.csv#frames=1020:1381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 13,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00152.csv#frames=900:1261",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 14,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00151.csv#frames=2100:2461",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 15,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00892.csv#frames=1740:2101",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 16,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00132.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 17,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00099.csv#frames=1920:2281",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 18,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00686.csv#frames=1980:2341",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 19,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00125.csv#frames=3360:3721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 20,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00326.csv#frames=2760:3121",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 21,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00087.csv#frames=12540:12901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 22,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00946.csv#frames=180:541",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 23,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00082.csv#frames=11520:11881",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 24,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00401.csv#frames=1620:1981",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 25,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00336.csv#frames=1560:1921",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 26,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00038.csv#frames=5460:5821",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 27,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00202.csv#frames=5160:5521",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 28,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01905.csv#frames=1800:2161",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 29,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01904.csv#frames=480:841",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 30,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01909.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 31,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00214.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 32,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00297.csv#frames=2340:2701",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 33,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00300.csv#frames=1740:2101",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 34,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00290.csv#frames=1740:2101",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 35,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00293.csv#frames=1920:2281",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 36,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00284.csv#frames=1440:1801",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 37,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00272.csv#frames=1560:1921",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 38,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00097.csv#frames=1800:2161",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 39,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00268.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 40,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00292.csv#frames=3240:3601",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 41,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00293.csv#frames=2520:2881",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 42,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00310.csv#frames=2340:2701",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 43,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00094.csv#frames=2880:3241",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 44,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00234.csv#frames=4080:4441",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 45,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00178.csv#frames=2760:3121",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 46,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00370.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 47,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00254.csv#frames=3660:4021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 48,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00591.csv#frames=1080:1441",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 49,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00506.csv#frames=1080:1441",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 50,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frames=1200:1561",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 51,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_01351.csv#frames=900:1261",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 52,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00048.csv#frames=3000:3361",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 53,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_00896.csv#frames=900:1261",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 54,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00177.csv#frames=300:661",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 55,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00127.csv#frames=840:1201",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 56,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_01243.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 57,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00104.csv#frames=4140:4501",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 58,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.2.Fast_Walking_Jogging/1.3.2.2.Jogging/BG_Jogging_00290.csv#frames=2040:2401",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 59,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00219.csv#frames=4020:4381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 60,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00211.csv#frames=3240:3601",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 61,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00177.csv#frames=840:1201",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 62,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00674.csv#frames=300:661",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 63,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.2.Fast_Walking_Jogging/1.3.2.2.Jogging/BG_Jogging_00307.csv#frames=1620:1981",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 64,
+      "motion_id": "MotionDecode/samples/1.2.State_Transition_Category/1.2.2.Direction_Transition(Straight_Turn_Straight)/ST_Direction_Transition_01443.csv#frames=1260:1621",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 65,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00225.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 66,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00121.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 67,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00564.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 68,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.2.Fast_Walking_Jogging/1.3.2.2.Jogging/BG_Jogging_00262.csv#frames=1800:2161",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 69,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.2.Fast_Walking_Jogging/1.3.2.2.Jogging/BG_Jogging_00299.csv#frames=1740:2101",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 70,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.2.Fast_Walking_Jogging/1.3.2.2.Jogging/BG_Jogging_00320.csv#frames=1740:2101",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 71,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00886.csv#frames=3060:3421",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 72,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01890.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 73,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00221.csv#frames=2520:2881",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 74,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00496.csv#frames=1920:2281",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 75,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00314.csv#frames=360:721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 76,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00360.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 77,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00494.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 78,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00322.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 79,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00219.csv#frames=1320:1681",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 80,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00312.csv#frames=1860:2221",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 81,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00217.csv#frames=780:1141",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 82,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00076.csv#frames=3120:3481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 83,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01820.csv#frames=2400:2761",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 84,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00070.csv#frames=9840:10201",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 85,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00072.csv#frames=600:961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 86,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00213.csv#frames=4860:5221",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 87,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00096.csv#frames=3000:3361",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 88,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00065.csv#frames=10080:10441",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 89,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00488.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 90,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00048.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 91,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00068.csv#frames=720:1081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 92,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00093.csv#frames=4260:4621",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 93,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00004.csv#frames=1200:1561",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 94,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00005.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 95,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00081.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 96,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00071.csv#frames=18420:18781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 97,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00078.csv#frames=960:1321",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 98,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00128.csv#frames=1020:1381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 99,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00040.csv#frames=6660:7021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 100,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00056.csv#frames=15720:16081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 101,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00064.csv#frames=6420:6781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 102,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00489.csv#frames=3060:3421",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 103,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00214.csv#frames=2280:2641",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 104,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00133.csv#frames=6360:6721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 105,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.5.Slow_Lateral_Movement/SPA_Slow_Lateral_Movement_00118.csv#frames=4140:4501",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 106,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00216.csv#frames=1140:1501",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 107,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.6.Lateral_Walking/CGC_Lateral_Walking_00114.csv#frames=720:1081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 108,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00265.csv#frames=2040:2401",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 109,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01832.csv#frames=1080:1441",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 110,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00218.csv#frames=600:961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 111,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00495.csv#frames=60:421",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 112,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01877.csv#frames=2640:3001",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 113,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01896.csv#frames=6120:6481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 114,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00220.csv#frames=540:901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 115,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00497.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 116,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00222.csv#frames=1260:1621",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 117,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01819.csv#frames=1320:1681",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 118,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.4.Running/DB_Running_00076.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 119,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00331.csv#frames=180:541",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 120,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.4.Running/DB_Running_00529.csv#frames=4020:4381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 121,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00065.csv#frames=4620:4981",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 122,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00082.csv#frames=1680:2041",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 123,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00070.csv#frames=4260:4621",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 124,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00057.csv#frames=3540:3901",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 125,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00084.csv#frames=4260:4621",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 126,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00060.csv#frames=3600:3961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 127,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00477.csv#frames=60:421",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 128,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00854.csv#frames=6840:7201",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 129,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00085.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 130,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.3.Medium_Speed_Running_Sprinting/1.3.3.1.Moderate_speed_running/BG_Moderate_speed_running_00716.csv#frames=1020:1381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 131,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00077.csv#frames=300:661",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 132,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00088.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 133,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00053.csv#frames=360:721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 134,
+      "motion_id": "MotionDecode/samples/1.11.Special_Population_Actions/1.11.4.Special_Gait_and_Movement/1.11.4.4.Small_Backward_Steps/SPA_Small_Backward_Steps_00032.csv#frames=720:1081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 135,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00263.csv#frames=6300:6661",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 136,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00002.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 138,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00004.csv#frames=600:961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 139,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.1.Normal_Walking/BG_Normal_Walking_00856.csv#frames=6720:7081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 140,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00123.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 141,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00100.csv#frames=360:721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 142,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00478.csv#frames=60:421",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 143,
+      "motion_id": "MotionDecode/samples/1.3.Basic_Gait_Category/1.3.3.Medium_Speed_Running_Sprinting/1.3.3.1.Moderate_speed_running/BG_Moderate_speed_running_00714.csv#frames=1020:1381",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 144,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00036.csv#frames=720:1081",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 145,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00083.csv#frames=120:481",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 146,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00108.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 147,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00106.csv#frames=1380:1741",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 148,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00124.csv#frames=420:781",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 149,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00224.csv#frames=660:1021",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 150,
+      "motion_id": "MotionDecode/samples/1.4.Constrained_Gait_Category/1.4.8.Turning_in_Place/CGC_Turning_in_Place_00115.csv#frames=480:841",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    },
+    {
+      "source": "MD",
+      "episode": 151,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.2.Direction_Changing_Gait/DB_Direction_Changing_Gait_00226.csv#frames=600:961",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "windows": 148
+    }
+  ],
+  "rejected": [
+    {
+      "source": "MD",
+      "episode": 137,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_01866.csv#frames=3360:3721",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "joint_limit",
+          "frame": 56,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274681091308594,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 57,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274619102478027,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 58,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6274360418319702,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 59,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.627418041229248,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 60,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273900270462036,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 61,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273219585418701,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 62,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6272900104522705,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 63,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.627336025238037,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 64,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273279190063477,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 65,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273399591445923,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 66,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6273901462554932,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 67,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6179399490356445,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_limit",
+          "frame": 68,
+          "joint": "left_wrist_yaw_joint",
+          "value": -1.6148380041122437,
+          "limits": [
+            -1.614429558,
+            1.614429558
+          ]
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_elbow_joint",
+          "value": 0.6643739938735962,
+          "next_value": 1.5279240608215332,
+          "speed_rad_s": 43.17750334739685
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_wrist_roll_joint",
+          "value": 0.5962430238723755,
+          "next_value": 1.6778720617294312,
+          "speed_rad_s": 54.08145189285278
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 55,
+          "next_frame": 56,
+          "joint": "left_wrist_yaw_joint",
+          "value": -0.061214201152324677,
+          "next_value": -1.6274681091308594,
+          "speed_rad_s": 78.31269539892673
+        },
+        {
+          "reason": "joint_jump",
+          "frame": 66,
+          "next_frame": 67,
+          "joint": "left_elbow_joint",
+          "value": 1.4946980476379395,
+          "next_value": 0.4908299744129181,
+          "speed_rad_s": 50.19340366125107
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 152,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=01",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 153,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=02",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 154,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=03",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 155,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=04",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 156,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=05",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 157,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=06",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 158,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=07",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    },
+    {
+      "source": "MD",
+      "episode": 159,
+      "motion_id": "MotionDecode/samples/1.7.Daily_Life_Behaviors/1.7.3.Locomotion_and_Posture_Change/1.7.3.1.Basic_Gait/DB_Basic_Gait_00001.csv#frame=0&synthetic=standing&copy=08",
+      "path": "data/chunk-000/file-000.parquet",
+      "frames": 151,
+      "issues": [
+        {
+          "reason": "synthetic_standing_copy",
+          "pose_sha256": "7dfc33863a83d2f22e3789e2bf2cfe7739680837716bb53bcf98a5e517a06d18"
+        }
+      ]
+    }
+  ],
+  "cache": "poses.npz",
+  "content_sha256": "8247062a84cdba7ae16fcda4eb946b9afae5b73204e69d2027bdad701938d04e",
+  "cache_sha256": "45b4a32886e92291192c6558f0ced39e23c0b796be126719f026159c374e1b62",
+  "fingerprint": "64e82a7f989bb051f5a75ddfedf40f28bafff98b3d8675aef6887152661cbb98",
+  "summary": {
+    "expert_sampling": "stratified",
+    "beta": 0.5,
+    "window_count": 29714,
+    "bucket_counts": {
+      "WR": {
+        "forward": 1099,
+        "run": 1055,
+        "back_low": 199,
+        "back_other": 1029,
+        "left_low": 34,
+        "left_other": 446,
+        "right_low": 130,
+        "right_other": 344,
+        "pivot": 212,
+        "turn": 831,
+        "stand": 1559,
+        "other": 428
+      },
+      "MD": {
+        "forward": 5718,
+        "run": 704,
+        "back_low": 643,
+        "back_other": 2427,
+        "left_low": 2237,
+        "left_other": 1165,
+        "right_low": 2211,
+        "right_other": 1212,
+        "pivot": 3066,
+        "turn": 158,
+        "stand": 1728,
+        "other": 1079
+      }
+    },
+    "missing_buckets": [],
+    "source_probabilities": {
+      "WR": 0.35203107427713237,
+      "MD": 0.6479689257228547
+    },
+    "bucket_probabilities": {
+      "forward": 0.22999999999998197,
+      "run": 0.04999999999999825,
+      "back_low": 0.12000000000000323,
+      "back_other": 0.05000000000000308,
+      "left_low": 0.07999999999999975,
+      "left_other": 0.04000000000000026,
+      "right_low": 0.07999999999999846,
+      "right_other": 0.03999999999999918,
+      "pivot": 0.07999999999999606,
+      "turn": 0.0799999999999996,
+      "stand": 0.06999999999999894,
+      "other": 0.08000000000000164
+    },
+    "fingerprint": "64e82a7f989bb051f5a75ddfedf40f28bafff98b3d8675aef6887152661cbb98",
+    "version": "g1_wr_md_v1",
+    "feature_version": "g1_fusion_4x58_v1",
+    "fps": 50,
+    "frames": 30218,
+    "clips": {
+      "WR": 17,
+      "MD": 151
+    },
+    "rejected": 9,
+    "reset_frames": 30050
+  }
+}

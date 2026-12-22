@@ -65,9 +65,11 @@ def check_tasks(classes):
 
     required = {f"Instinct-{task}-G1{play}-v0" for task in PIPELINE for play in ("", "-Play")}
     amp = {f"Instinct-Unified-OmniLoco-AMP-G1{play}-v0" for play in ("", "-Play")}
-    if missing := (required | amp) - registered:
+    fusion = {f"Instinct-Unified-OmniLoco-AMP-Fusion-G1{play}-v0" for play in ("", "-Play")}
+    if missing := (required | amp | fusion) - registered:
         raise ValueError(f"Missing training or play tasks: {sorted(missing)}")
-    print(f"Checked {len(registered)} Gym registrations including {len(required)} baseline and {len(amp)} AMP tasks")
+    print(f"Checked {len(registered)} Gym registrations including {len(required)} baseline, "
+          f"{len(amp)} AMP and {len(fusion)} Fusion tasks")
 
 
 def check_robot():
