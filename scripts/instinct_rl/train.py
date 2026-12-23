@@ -30,6 +30,10 @@ parser.add_argument(
     "--logroot", type=str, default=None, help="Override default log root path, typically `log/instinct_rl/`."
 )
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument("--fusion_step_tune", action="store_true",
+                    help="Enable turn and sidestep rewards for G1 Fusion training (repeat on resume).")
+parser.add_argument("--fusion_spin_weight", type=float, choices=(-.12, -.08),
+                    help="Optional single-variable spin penalty trial with --fusion_step_tune (default -0.12).")
 parser.add_argument(
     "--amp_dataset", type=str.lower, choices=("mixed", "walkandrun"),
     help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
@@ -60,6 +64,10 @@ cli_args.add_instinct_rl_args(parser)
 # append AppLauncher cli args
 AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
+if args_cli.fusion_step_tune and args_cli.task != "Instinct-Unified-OmniLoco-AMP-Fusion-G1-v0":
+    parser.error("--fusion_step_tune requires Instinct-Unified-OmniLoco-AMP-Fusion-G1-v0.")
+if args_cli.fusion_spin_weight is not None and not args_cli.fusion_step_tune:
+    parser.error("--fusion_spin_weight requires --fusion_step_tune.")
 stage2_train_tasks = {
     "Instinct-Unified-Height-Dagger-G1-v0",
     "Instinct-Unified-Height-Dagger-Hist5-G1-v0",
@@ -214,7 +222,14 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         print(f"[INFO] Resuming experiment from directory: {resume_path}")
         resume_run_name = os.path.basename(os.path.dirname(resume_path))
-        log_dir += f"_from{resume_run_name.split('_')[0]}_{resume_run_name.split('_')[1]}"
+        # Also accept a checkpoint copied into a directory without a timestamp.
+        log_dir += "_from" + "_".join(resume_run_name.split("_")[:2])
+
+    if args_cli.fusion_step_tune:
+        from instinctlab.tasks.locomotion.config.g1.fusion_step_tune import enable_step_tune
+
+        enable_step_tune(env_cfg, checkpoint=resume_path if agent_cfg.resume else None,
+                         overrides=hydra_args, spin_weight=args_cli.fusion_spin_weight or -.12)
 
     # create isaac environment
     env = gym.make(args_cli.task, cfg=env_cfg, render_mode="rgb_array" if args_cli.video else None)

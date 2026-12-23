@@ -25,7 +25,7 @@ class OmniLocoAmpFusionPPO(PPO):
             "RSI/hits/backward", "RSI/hits/side_left", "RSI/hits/side_right",
             "Sequence/starts", "Sequence/complete", "Sequence/step_fraction", "Sequence/interrupted_fraction",
         }
-        prefixes = ("Commands/", "Fusion/return_", "Fusion/source_fraction/")
+        prefixes = ("Commands/", "Fusion/return_", "Fusion/source_fraction/", "StepTune/")
         return {key: value for key, value in stats.items() if key in keep or key.startswith(prefixes)}
 
     def __init__(self, *args, fusion_manifest, expert_sampling, beta, bucket_probs, task_weight, style_scale,

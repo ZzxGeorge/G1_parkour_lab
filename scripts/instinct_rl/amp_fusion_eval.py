@@ -17,6 +17,8 @@ STOP = (0., 0., 0.)
 DIRECTIONS = {"forward": (1, 0), "backward": (-1, 0), "left": (0, 1), "right": (0, -1)}
 PRIMARY = tuple(f"{d}_{s}" for d in ("backward", "left", "right") for s in (0.3, 0.5))
 FORWARD_CHECKS = ("forward_0.5", "forward_1.0")
+FOOT_SCREEN = {"min_turn_fraction": .70, "min_swing_s": .06, "min_peak_m": .02}
+_SIGNALS = ("loaded_foot_spin", "moving_swing_clearance", "turn_flight", "spin_unclipped")
 
 
 @dataclass(frozen=True)
@@ -119,6 +121,26 @@ def contact_history(force_z):
     return state, landing
 
 
+def _contact_stats(trace, mask, contact, touches, start, end):
+    support = contact[start:end][mask]
+    speed = trace["foot_speed"][start:end][mask]
+    contact_count = support.sum(axis=-1)
+    contact_points = int(touches.any(axis=-1).sum())
+    sync = int(touches.all(axis=-1).sum())
+    return {
+        "slip_mps": _mean(speed[support]),
+        "slip_left_mps": _mean(speed[:, 0][support[:, 0]]),
+        "slip_right_mps": _mean(speed[:, 1][support[:, 1]]),
+        "single_support_fraction": _mean(contact_count == 1),
+        "double_support_fraction": _mean(contact_count == 2),
+        "air_fraction": _mean(contact_count == 0),
+        "raw_air_fraction": _mean((trace["force_z"][start:end][mask] <= CONTACT_N).all(axis=-1)),
+        "synchronous_landings": sync,
+        "landing_events": contact_points,
+        "synchronous_landing_fraction": sync / contact_points if contact_points else None,
+    }
+
+
 def _natural(trace, valid, contact, landing, start, end, cmd):
     mask = valid[start:end]
     touches = landing[start:end] & mask[:, :, None]
@@ -133,10 +155,6 @@ def _natural(trace, valid, contact, landing, start, end, cmd):
     positions = trace["foot_xy"][start:end][t, replica, foot]
     displacement = np.diff(positions, axis=0)[paired]
     cadence = FPS / np.diff(t)[paired]
-    support = contact[start:end][mask]
-    speed = trace["foot_speed"][start:end][mask]
-    contact_count = support.sum(axis=-1)
-    contact_points = int(touches.any(axis=-1).sum())
     linear = math.hypot(*cmd[:2])
     # Along-command step length at the previous touchdown's heading. Keep
     # planar separation too, since a stationary wide stance can appear large.
@@ -147,16 +165,7 @@ def _natural(trace, valid, contact, landing, start, end, cmd):
     mode = ("run" if linear >= 1.5 else "walk" if linear > 0 else "turn" if cmd[2] else "stand")
     return {
         "command_mode": mode,
-        "slip_mps": _mean(speed[support]),
-        "slip_left_mps": _mean(speed[:, 0][support[:, 0]]),
-        "slip_right_mps": _mean(speed[:, 1][support[:, 1]]),
-        "single_support_fraction": _mean(contact_count == 1),
-        "double_support_fraction": _mean(contact_count == 2),
-        "air_fraction": _mean(contact_count == 0),
-        "raw_air_fraction": _mean((trace["force_z"][start:end][mask] <= CONTACT_N).all(axis=-1)),
-        "synchronous_landings": int(sync.sum()),
-        "landing_events": contact_points,
-        "synchronous_landing_fraction": float(sync.sum() / contact_points) if contact_points else None,
+        **_contact_stats(trace, mask, contact, touches, start, end),
         "cadence_hz": _distribution(cadence),
         "step_length_m": _distribution(step_length),
         "opposite_foot_touchdown_distance_m": _distribution(np.linalg.norm(displacement, axis=-1)),
@@ -164,6 +173,112 @@ def _natural(trace, valid, contact, landing, start, end, cmd):
         "wrist_joint_speed_rms_rad_s": _rms(trace["wrist_dq"][start:end][mask]),
         "action_delta_rms": _rms(trace["action_delta"][start:end][mask]),
     }
+
+
+def _landing_peaks(contact, landing, valid, site_z, blocks):
+    """A peak belongs to its touchdown. Do not borrow a lift from a previous command."""
+    t = np.arange(len(contact))
+    last = np.maximum.accumulate(np.where(contact, t[:, None, None], -1), axis=0)
+    peaks = np.zeros_like(site_z)
+    for start, end, _ in blocks:
+        # Only loop over confirmed touchdowns on the CPU, never individual time steps.
+        for offset, n, foot in zip(*np.nonzero(landing[start:end] & valid[start:end, :, None])):
+            touchdown = start + offset
+            lift = last[touchdown - 1, n, foot] + 1
+            if lift == 0 or lift < start or (touchdown - lift) * DT < FOOT_SCREEN["min_swing_s"]:
+                continue
+            other = 1 - foot
+            if not contact[lift:touchdown, n, other].all():
+                continue  # Reject interrupted support and simultaneous landings.
+            z = site_z[lift:touchdown, n]
+            peak = (z[:, foot] - z[:, other]).max()
+            if peak >= FOOT_SCREEN["min_peak_m"] - np.finfo(np.float32).eps:
+                peaks[touchdown, n, foot] = peak
+    return peaks
+
+
+def _step_stats(peaks, touches):
+    events = peaks > 0
+    # Pair consecutive effective landings within a replica, breaking at synchronous contacts.
+    sync = touches.all(axis=-1)
+    replica, t = np.nonzero((events.any(axis=-1) | sync).T)
+    foot = events[t, replica].argmax(axis=-1)
+    both = sync[t, replica]
+    pairs = (np.diff(replica) == 0) & ~(both[1:] | both[:-1])
+    return {
+        "effective_landings_left": int(events[..., 0].sum()),
+        "effective_landings_right": int(events[..., 1].sum()),
+        "both_feet_landed_replicas": int(events.any(axis=0).all(axis=1).sum()),
+        "alternation_fraction": _mean((np.diff(foot) != 0)[pairs]),
+        "peak_height_median_m": float(np.median(peaks[events])) if events.any() else None,
+    }
+
+
+def _reward_stats(trace, start, end, mask):
+    """Unweighted rates from the training functions, conditional on valid samples only."""
+    if "valid_swing" not in trace or not all(k in trace for k in _SIGNALS):
+        return None
+    swing = trace["valid_swing"][start:end][mask]
+    result = {
+        "valid_swing_fraction": _mean(swing.any(axis=-1)),
+        "valid_swing_left_s": float(swing[:, 0].sum() * DT),
+        "valid_swing_right_s": float(swing[:, 1].sum() * DT),
+    }
+    for name in _SIGNALS:
+        v = trace[name][start:end][mask]
+        result[name] = {"mean": _mean(v), "positive_fraction": _mean(v > 0),
+                        "max": float(v.max()) if v.size else None}
+    return result
+
+
+def _foot_window(trace, valid, contact, landing, peaks, start, end, cmd, before, falls, invalid):
+    """Measure [start, end) on the existing post-step trace. The pose at start-1 is t=0."""
+    mask = valid[start:end]
+    touches = landing[start:end] & mask[..., None]
+    loaded = contact[start:end] & mask[..., None]
+    spin = np.abs(trace["foot_omega_z"][start:end])
+    velocity = trace["velocity"][start:end][mask].astype(float)
+    pos = trace["pose"][start:end]
+    heading = np.unwrap(np.vstack((before[:, 2], pos[..., 2])).astype(float), axis=0)
+    yaw = heading[-1] - heading[0]
+    drift = np.linalg.norm(pos[-1, :, :2] - before[:, :2], axis=-1)
+    linear = math.hypot(*cmd[:2])
+    report = {
+        **_contact_stats(trace, mask, contact, touches, start, end),
+        **_step_stats(peaks[start:end], touches),
+        "valid_steps": int(mask.sum()),
+        "completed": int(mask[-1].sum()),
+        "fall_rate": _mean(falls[:end].any(axis=0)),
+        "invalid_rate": _mean(invalid[:end].any(axis=0)),
+        "mean_wz_rad_s": _mean(velocity[:, 2]),
+        "mean_vy_mps": _mean(velocity[:, 1]),
+        "signed_wz_rad_s": _mean(velocity[:, 2] * np.sign(cmd[2])) if cmd[2] else None,
+        "signed_speed_mps": _mean(velocity[:, :2] @ (np.array(cmd[:2]) / linear)) if linear else None,
+        "wz_rmse": _rms(velocity[:, 2] - cmd[2]),
+        "heading_change_rad": _mean(yaw[mask[-1]]),
+        "planar_drift_m": _mean(drift[mask[-1]]),
+        "turn_successes": None, "turn_failures": None, "spin_per_rad": None,
+        "reward_signals": _reward_stats(trace, start, end, mask),
+    }
+    for suffix, feet in (("", slice(None)), ("_left", 0), ("_right", 1)):
+        values = spin[..., feet][loaded[..., feet]]
+        report[f"contact_spin{suffix}_mean_rad_s"] = _mean(values)
+        report[f"contact_spin{suffix}_p90_rad_s"] = float(np.quantile(values, .90)) if values.size else None
+
+    if cmd[2]:
+        # A stop, a wrong-direction turn or an incomplete episode is a failure.
+        # Integrate both contacts over exactly the interval used in the denominator.
+        target = abs(cmd[2]) * (end - start) * DT
+        minimum = FOOT_SCREEN["min_turn_fraction"] * target
+        eps = 8 * np.finfo(np.float32).eps
+        success = valid[-1] & (np.sign(cmd[2]) * yaw >= minimum - eps)
+        rubbed = (spin * loaded).sum(axis=(0, 2), dtype=float) * DT
+        report.update(
+            turn_successes=int(success.sum()), turn_failures=int((~success).sum()),
+            turn_incomplete=int((~valid[-1]).sum()),
+            spin_per_rad=_mean(rubbed[success] / np.abs(yaw[success])),
+        )
+    return report
 
 
 def _tracking(velocity, valid, command):
@@ -252,6 +367,10 @@ def summarize(case, trace, initial_pose, screen=Screen()):
     if trace["done"].shape[0] != steps:
         raise ValueError(f"Expected {steps} steps for {case}")
     done, timeout = trace["done"], trace["timeout"]
+    for key in ("foot_omega_z", "site_z", "valid_swing", *_SIGNALS):
+        expected = done.shape if key in _SIGNALS else (*done.shape, 2)
+        if key in trace and trace[key].shape != expected:
+            raise ValueError(f"Expected {key} shape {expected}")
     finite = np.ones_like(done, dtype=bool)
     for value in trace.values():
         finite &= np.isfinite(value).reshape(*done.shape, -1).all(axis=-1)
@@ -262,6 +381,10 @@ def summarize(case, trace, initial_pose, screen=Screen()):
     # Strip invalid and post-reset rows before computing differences and windows.
     trace = {k: np.where(valid.reshape(*valid.shape, *([1] * (v.ndim - 2))), v, 0) for k, v in trace.items()}
     contact, landing = contact_history(trace["force_z"])
+    peaks = None
+    if "foot_omega_z" in trace and "site_z" in trace:
+        peaks = _landing_peaks(contact, landing, valid, trace["site_z"], blocks)
+        falls, invalid_events = active & done & ~timeout, active & invalid
     support = contact[..., 0].astype(int) + 2 * contact[..., 1]
     support[~valid] = -1
     completed = valid[-1]
@@ -295,7 +418,15 @@ def summarize(case, trace, initial_pose, screen=Screen()):
             "naturalness": _natural(trace, valid, contact, landing, start, end, cmd),
             "heading_change_rad": _mean(yaw[mask[-1]]),
             "heading_mae_rad": _mean(np.abs(yaw[mask[-1]] - cmd[2] * (end - start) * DT)),
+            "foot_diagnostics": None,
         }
+        if peaks is not None:
+            segment["foot_diagnostics"] = {
+                name: _foot_window(trace, valid, contact, landing, peaks, first, last, cmd,
+                                   trace["pose"][first - 1] if first else initial_pose, falls, invalid_events)
+                for name, first, last in (("all", start, end), ("first_second", start, start + FPS),
+                                          ("steady", start + FPS, end))
+            }
         if linear:
             has_translation = True
             unit = np.array(cmd[:2]) / linear
