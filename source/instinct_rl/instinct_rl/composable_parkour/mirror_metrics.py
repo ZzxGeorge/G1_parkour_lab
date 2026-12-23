@@ -5,6 +5,12 @@ import torch
 
 from .contacts import BODIES, ContactLimits
 from .geometry import _shapes
+from .mirror_motion import CONTROL_HZ
+
+
+# clip_02 recovery spans reference frames 343–362. Time is measured from
+# the last confirmed three-tick recovery, not from the initial foot strike.
+DOWN_RECOVERY_TICKS = round(.32 * CONTROL_HZ)
 
 
 class MirrorMetrics:
@@ -25,6 +31,7 @@ class MirrorMetrics:
         self.error_sum = torch.zeros(num_envs, device=device)
         self.top_streak = torch.zeros_like(self.steps)
         self.ground_streak = torch.zeros_like(self.steps)
+        self.last_stable_step = torch.zeros_like(self.steps)
         self.foot_streak = torch.zeros((num_envs, 2), dtype=torch.long, device=device)
         self.first = torch.zeros_like(self.foot_streak)
         self.start_x = torch.zeros((num_envs, 2), device=device)
@@ -37,7 +44,7 @@ class MirrorMetrics:
     def reset(self, ids, foot_pos_edge=None):
         """Clear only reset slots. Prefer measured ankle positions in the selected edge frame."""
         for state in (self.steps, self.error_sum, self.top_streak, self.ground_streak, self.foot_streak,
-                      self.first, self.supported, self.inside, self.crossed, self.landed):
+                      self.first, self.supported, self.inside, self.crossed, self.landed, self.last_stable_step):
             state[ids] = 0
         self.has_start[ids] = foot_pos_edge is not None
         if foot_pos_edge is not None:
@@ -129,23 +136,34 @@ class MirrorMetrics:
         x, y, z = root.unbind(-1)
         top_ok, on_top = self._support(self.top_streak, top_loads, unloaded, z, root_vel[:, 2])
         ground_z = z + (self.top if top is None else top)
-        ground_ok, _ = self._support(self.ground_streak, ground, unloaded, ground_z, root_vel[:, 2])
+        ground_ok, live_ground = self._support(self.ground_streak, ground, unloaded, ground_z, root_vel[:, 2])
         lead = self._lead(down, feet[..., 0], top_loads, x)
         correct = lead == ((group == 0) | (group == 3)).long()
 
         # A fall from another edge, or a direct reset on the floor, cannot count
         # as a descent. Require support on top before crossing the chosen exit.
         in_lane = y.abs() <= .5 * (self.side if span is None else span)
-        self.crossed |= down & self.supported & self.inside & (x > 0) & in_lane
+        beyond_exit = x > 0
+        self.crossed |= down & self.supported & self.inside & beyond_exit & in_lane
         forward = torch.where(down, -x, x)
         self.inside.copy_(in_lane & (forward >= 0) & (forward <= (self.side if depth is None else depth)))
         self.supported |= top_ok & self.inside
         beyond = feet[..., 0] > 0
         self.landed |= self.crossed & (beyond & (ground >= self.limits.min_foot_n)).any(-1)
-        # Frame 270 starts a natural weight transfer. Require sustained double
-        # support on top, then allow a single loaded stance foot at the tail.
-        recovered = torch.where(down, ground_ok, self.supported & self.inside & on_top)
-        complete = recovered & (~down | (self.landed & (x > 0)))
-        return dict(completed=(reason == 0) & complete, correct_side=correct, recovered=recovered,
+        # Keep the ordered descent gates. After a confirmed recovery the robot
+        # may transfer weight, but the final tick must still be supported and upright.
+        past_landing = self.landed & beyond_exit
+        stable = past_landing & ground_ok
+        self.last_stable_step.copy_(torch.where(stable, self.steps, self.last_stable_step))
+        recent = (self.last_stable_step > 0) & (self.steps - self.last_stable_step <= DOWN_RECOVERY_TICKS)
+        up_ok = self.supported & self.inside & on_top
+        ended = reason == 0
+        completed = ended & torch.where(down, past_landing & recent & live_ground, up_ok)
+        strict = ended & torch.where(down, past_landing & ground_ok, up_ok)
+        # Report physical recovery separately even for an RSI that started on the ground.
+        recovered = torch.where(down, ground_ok | (recent & live_ground), up_ok)
+        return dict(completed=completed, strict_completed=strict, correct_side=correct, recovered=recovered,
+                    beyond_exit=beyond_exit, recent_stable=recent, live_ground=live_ground,
+                    last_stable_step=self.last_stable_step.clone(),
                     lead=lead, pelvis_error=self.error_sum / self.steps, top_supported=self.supported.clone(),
                     crossed=self.crossed.clone(), landed=self.landed.clone())

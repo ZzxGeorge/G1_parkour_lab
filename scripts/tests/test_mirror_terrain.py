@@ -39,14 +39,18 @@ class TerrainTests(unittest.TestCase):
         self.assertTrue(((t.length >= 1.5) | t.short_box).all())
         self.assertTrue(((t.width >= 1.5) | t.short_box).all())
         self.assertTrue(t.short_box.any() and not t.delta_h.any())
-        counts = torch.tensor([[512., 384.]] * 4)
+        # The two down groups reproduce the observed strict vs. recent-and-live counts.
+        counts = torch.tensor([[512., 384., 384.], [512., 384., 384.],
+                               [512., 473., 251.], [512., 489., 319.]])
         counts[3, 1] = 320.
         course.update(counts)
         self.assertEqual(course.level, 0)
-        counts[3, 1] = 384.
+        counts[3, 1] = 489.
         course.update(counts / 2)
         self.assertEqual(course.level, 0)
         course.update(counts / 2)
+        torch.testing.assert_close(course.last_rates, counts[:, 1] / 512)
+        torch.testing.assert_close(course.last_strict_rates, counts[:, 2] / 512)
         before = t.box_pose.clone()
         b.reset(ids[::2], mask)
         torch.testing.assert_close(t.box_pose[1::2], before[1::2])

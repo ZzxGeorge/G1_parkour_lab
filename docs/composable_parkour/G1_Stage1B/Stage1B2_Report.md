@@ -41,7 +41,11 @@
 
 [MirrorTeacherPPO](../../../source/instinct_rl/instinct_rl/algorithms/mirror_teacher.py) 记录 `Mirror/stage`、四组步数占比、完整与 RSI 完成率、上个窗口成功率、骨盆跟踪误差和 `Height/*`。高度差按 cm 分为 `<−2`、`[−2,0)`、`0`、`(0,2]`、`>2`。训练日志结合样本数阅读。评测按四组分别列出各高度区间，无样本区间标为 `null`。只记每个副本的第一次尝试，报告保存到 `logs/composable_parkour/mirror_eval/`。多模型按直行四组中最低的完成且选侧正确率排名，左右侧出单列。
 
-本版存档标记为 `mirror_teacher_version=2`，保存课程级别、当前窗口计数和最近一次窗口成绩。续训恢复网络、优化器、归一化及课程，重新复位环境。固定方台 v1 和旧全局教师不用于本版续训。
+下台训练、晋级和正式评测统一用 `recent_and_live`。越过指定出口且落地后，最近一次连续 3 步双脚稳定承重的确认时刻距片尾须 ≤0.32 s（50 Hz 下 16 步，含边界）。片尾骨盆仍须在出口外，满足总承重、辅助接触、骨盆高度与竖速条件，允许单脚减载。上台判据不变。
+
+在 TensorBoard 对照 `Train/Mirror/down_original/last_window_completion` 与 `last_window_strict_completion`，镜像组同理。两者使用同一窗口。旧判据要求最后 3 步始终双脚稳定承重，仅供对照。正式评测 JSON 中的 `completion_rate` 用新判据，`strict_completion_rate` 用旧判据。独立诊断脚本沿用原有的 `recent_and_live` 和 `strict` 两列。
+
+本版存档仍为 `mirror_teacher_version=2`。续训恢复网络、优化器、归一化和课程阶段。首次加载旧判据的 v2 存档时清空窗口计数和上次成功率，四组各收集至少 512 个当前阶段真实起点回合后重新判断晋级。新版存档记录 `mirror_curriculum.down_success_rule`，后续续训正常恢复统计窗口。固定方台 v1 和旧全局教师不用于本版续训。
 
 ## 运行命令
 

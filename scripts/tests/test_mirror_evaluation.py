@@ -12,6 +12,8 @@ from unittest.mock import Mock, patch
 import torch
 
 from scripts.composable_parkour import evaluate_mirror as ev
+from scripts.composable_parkour import diagnose_mirror_down as audit
+from scripts.tests.test_mirror_metrics import land, standing
 from instinct_rl.composable_parkour.mirror_motion import GROUPS
 
 
@@ -89,6 +91,30 @@ class EvaluationTests(unittest.TestCase):
         others = [{"straight": groups([.5, 1., 1., 1.])}, best, {"straight": groups([.6] * 4)}]
         self.assertIs(ev.rank(others), best)
         self.assertEqual(best["min_completed_correct_rate"], .6)
+
+    def test_descent_comparison_uses_the_same_trials(self):
+        old = self.score()["down_mirror"]["records"][0]
+        transfer = dict(old, completed=True, strict_completed=False)
+        report = ev.summarize([old, transfer])
+        self.assertEqual(report["completion_rate"], 1.)
+        self.assertEqual(report["completed_correct_rate"], 1.)
+        self.assertEqual(report["strict_completion_rate"], .5)
+        self.assertEqual(report["by_height_delta_m"][">0.02"]["strict_completed"], 1)
+
+        metrics = audit.audit_metrics(2, "cpu")
+        state = standing([2, 3])
+        for _ in range(3):
+            metrics.update(**state)
+        land(state)
+        for _ in range(3):
+            metrics.update(**state)
+        state["forces"][1, :2, 2] = torch.tensor([20., 260.])
+        result = metrics.update(**state)
+        result.update(group=state["group"], reason=state["reason"], start_index=torch.zeros(2, dtype=torch.long))
+        rows = [ev.record(result, i, 7) for i in range(2)]
+        self.assertEqual(rows[1]["left_n"], 20.)
+        self.assertEqual(audit.summarize(rows), dict(episodes=2, strict=.5, recent_and_live=1.,
+                                                     outcomes={"strict_pass": 1, "recent_pass_only": 1}))
 
     def test_height_coverage_and_unmeasured_bins(self):
         row = self.score()["down_mirror"]["records"][0]

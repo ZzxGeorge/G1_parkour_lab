@@ -12,43 +12,26 @@ from scripts.composable_parkour import evaluate_mirror as ev
 
 
 def audit_metrics(n, device):
-    import torch
     from instinct_rl.composable_parkour.mirror_metrics import MirrorMetrics
-    from instinct_rl.composable_parkour.mirror_motion import CONTROL_HZ
 
     class DownAudit(MirrorMetrics):
-        """Read the existing score and support tests at the pre-reset physics step."""
-
-        def reset(self, ids, foot_pos_edge=None):
-            super().reset(ids, foot_pos_edge)
-            self.last_stable[ids] = 0
+        """Add terminal contact details to the two scores computed by the teacher."""
 
         def _support(self, streak, loads, unloaded, height, vz):
             stable, live = super()._support(streak, loads, unloaded, height, vz)
             if streak is self.ground_streak:
-                self.live = live
                 self.tail = dict(left_n=loads[:, 0], right_n=loads[:, 1], unloaded=unloaded,
                                  height_m=height, vz_mps=vz.clone())
             return stable, live
 
-        def update(self, group, root_pos, root_vel, target_pos, foot_pos, foot_quat, forces,
-                   edge_origin, edge_basis, reason, **kwargs):
-            row = super().update(group, root_pos, root_vel, target_pos, foot_pos, foot_quat, forces,
-                                 edge_origin, edge_basis, reason, **kwargs)
-            # clip_02 recovery candidates are frames 343–362, about 0.32 s.
-            # Retain the three-tick double-support test, but allow subsequent weight transfer.
-            x = ((root_pos - edge_origin) * edge_basis[:, :, 0]).sum(-1)
-            stable = row["landed"] & row["recovered"] & (x > 0)
-            self.last_stable.copy_(torch.where(stable, self.steps, self.last_stable))
-            recent = (self.last_stable > 0) & (self.steps - self.last_stable <= round(.32 * CONTROL_HZ))
-            candidate = (reason == 0) & row["landed"] & (x > 0) & recent & self.live
-            row.update(self.tail, beyond_exit=x > 0, recent_stable=recent, live_ground=self.live,
-                       candidate=candidate, last_stable_step=self.last_stable.clone())
+        def update(self, *args, **kwargs):
+            row = super().update(*args, **kwargs)
+            # Only the diagnostic report preserves the old field names used in
+            # archived comparisons. The official evaluation uses completed directly.
+            row.update(self.tail, completed=row["strict_completed"], candidate=row["completed"])
             return row
 
-    metrics = DownAudit(n, device)
-    metrics.last_stable = torch.zeros_like(metrics.steps)
-    return metrics
+    return DownAudit(n, device)
 
 
 def outcome(row):
@@ -104,6 +87,7 @@ def run(args):
             rows = ev.evaluate(env, policy, args.seed)
         groups = {g: summarize([r for r in rows if r["group"] == g]) for g in ev.GROUPS[2:]}
         report = dict(checkpoint=str(args.checkpoint.resolve()), seed=args.seed, conditions=args.conditions,
+                      record_scores={"completed": "strict", "candidate": "recent_and_live"},
                       terrain=args.terrain, coordinate_frame=raw.cfg.coordinate_frame, groups=groups, records=rows)
         path = ev.ROOT / "logs/composable_parkour/mirror_eval" / datetime.now().strftime("down_%Y%m%d_%H%M%S_%f.json")
         path.parent.mkdir(parents=True, exist_ok=True)

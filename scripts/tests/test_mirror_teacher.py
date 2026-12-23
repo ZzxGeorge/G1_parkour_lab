@@ -209,9 +209,12 @@ class TeacherIntegrationTests(unittest.TestCase):
             for group in GROUPS:
                 self.assertEqual(float(stats[f"Mirror/{group}/step_share"]), .25)
             self.assertIn("Height/nominal/episodes", stats)
+            self.assertIn("Mirror/down_original/last_window_strict_completion", stats)
             course = runner.alg.course
             course.level = 2
-            course.window[:] = torch.tensor([42., 27.])
+            course.window[:] = torch.tensor([42., 27., 18.])
+            course.last_rates.fill_(.875)
+            course.last_strict_rates.fill_(.5)
             runner.current_learning_iteration = 1
             ckpt = Path(folder) / "model_1.pt"
             runner.save(ckpt)
@@ -226,10 +229,20 @@ class TeacherIntegrationTests(unittest.TestCase):
             self.assertEqual(env.cfg.coordinate_frame, "object")
             self.assertEqual(resumed.current_learning_iteration, 1)
             self.assertTrue((env.buf.terrain.stage == 2).all())
-            self.assertEqual(resumed.alg.course.window.tolist(), [[42., 27.]] * 4)
+            self.assertEqual(resumed.alg.course.window.tolist(), [[42., 27., 18.]] * 4)
+            self.assertEqual(resumed.alg.course.last_strict_rates.tolist(), [.5] * 4)
             probe = env.get_observations()[0]
             torch.testing.assert_close(load_policy(resumed, ckpt)(probe), runner.get_inference_policy()(probe))
             state = resumed.alg.state_dict()
+            # A pre-change v2 checkpoint must keep its level and discard strict-only history.
+            state["mirror_curriculum"] = dict(level=1, window=torch.full((4, 2), 42.),
+                                              last_rates=torch.full((4,), .5))
+            resumed.alg.load_state_dict(state)
+            self.assertEqual(resumed.alg.course.level, 1)
+            self.assertTrue((env.buf.terrain.stage == 1).all())
+            self.assertFalse(resumed.alg.course.window.any())
+            self.assertFalse(resumed.alg.course.last_rates.any())
+            self.assertFalse(resumed.alg.course.last_strict_rates.any())
             state.pop("mirror_teacher_version")
             with self.assertRaisesRegex(ValueError, "Stage 1B.2"):
                 resumed.alg.load_state_dict(state)

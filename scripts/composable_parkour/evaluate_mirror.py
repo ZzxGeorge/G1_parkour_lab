@@ -153,9 +153,12 @@ def performance(rows):
     """Each episode counts once, even after a fall. Empty bins have no measured rate."""
     n = len(rows)
     completed = sum(r["completed"] for r in rows)
+    # Older evaluation records only contain the strict completion flag.
+    strict = sum(r.get("strict_completed", r["completed"]) for r in rows)
     controlled = sum(r["completed"] and r["correct_side"] for r in rows)
     return dict(
         episodes=n, completed=completed, completion_rate=completed / n if n else None,
+        strict_completed=strict, strict_completion_rate=strict / n if n else None,
         completed_correct=controlled, completed_correct_rate=controlled / n if n else None,
         unclear_lead=sum(r["lead"] == "unclear" for r in rows),
         short_box_episodes=sum(r["short_box"] for r in rows),
@@ -202,7 +205,8 @@ def score_groups(rows, side, episodes):
         if len(sample) != episodes:
             raise RuntimeError(f"Expected {episodes} {side}/{name} episodes, got {len(sample)}")
         stats = groups[name] = summarize(sample)
-        print(f"{side}/{name}: complete={stats['completed']}/{episodes}, "
+        comparison = f"strict={stats['strict_completed']}/{episodes}, " if name.startswith("down") else ""
+        print(f"{side}/{name}: complete={stats['completed']}/{episodes}, {comparison}"
               f"complete+lead={stats['completed_correct']}/{episodes}, unclear={stats['unclear_lead']}, "
               f"recovered={stats['recovered_at_tail']}, pelvis={stats['mean_pelvis_error_m']:.3f} m, "
               f"failures={stats['failures']}, frames={stats['failure_source_frames']}", flush=True)
@@ -301,6 +305,7 @@ def run(args, app):
 
     best = rank(results)
     report = dict(task=TASK, seed=args.seed, episodes_per_group=args.episodes, perturbed=True,
+                  descent_criterion="recent_and_live",
                   terrain=args.terrain, height_delta_override_m=args.height_delta,
                   height_bins_m=HEIGHT_BINS,
                   reset_noise=cfg.events.reset_robot.params,

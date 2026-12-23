@@ -165,6 +165,37 @@ class MirrorMetricTests(unittest.TestCase):
         self.assertEqual(late["lead"][0], -1)
         self.assertTrue(late["completed"][3])
 
+    def test_descent_weight_transfer_window_and_live_support(self):
+        m, state = MirrorMetrics(10, "cpu"), standing([2, 3] * 5)
+        state["reason"].fill_(-1)
+        for _ in range(3):
+            m.update(**state)
+        land(state)
+        state["forces"][9, :2, 2] = torch.tensor([20., 260.])  # no sustained double support
+        for _ in range(3):
+            m.update(**state)
+        state["forces"][:, :2, 2] = torch.tensor([20., 260.])
+        for _ in range(15):
+            m.update(**state)
+        state["reason"].zero_()
+        state["forces"][2, :2, 2] = 140.  # one tick cannot reestablish strict support
+        state["forces"][3, :2, 2] = 0.
+        state["forces"][4, 2, 2] = 16.
+        state["root_vel"][5, 2] = .36
+        state["root_pos"][6, 2] = .67 - .585843
+        state["root_pos"][7, 0] = -.01
+        state["reason"][8] = 1
+        row = m.update(**state)
+        self.assertEqual(row["completed"].tolist(), [True] * 3 + [False] * 7)
+        self.assertFalse(row["strict_completed"].any())
+        self.assertTrue(row["recent_stable"][:2].all())  # 16 ticks == 0.32 s
+        m.reset(torch.tensor([0]))
+        self.assertEqual(row["last_stable_step"][:2].tolist(), [6, 6])
+        self.assertEqual(m.last_stable_step[:2].tolist(), [0, 6])
+        late = m.update(**state)
+        self.assertFalse(late["recent_stable"][:2].any())
+        self.assertFalse(late["completed"][:2].any())
+
     def test_mean_pelvis_error_and_selective_reset(self):
         m, state = MirrorMetrics(2, "cpu"), standing([0, 1])
         state["target_pos"][:, 1] += .2

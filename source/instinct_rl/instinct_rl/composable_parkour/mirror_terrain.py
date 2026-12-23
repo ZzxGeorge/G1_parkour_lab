@@ -11,6 +11,7 @@ from .reference import NPZ
 
 
 STAGES = ("early", "middle", "late")
+DOWN_SUCCESS_RULE = "recent_and_live"
 HEIGHT_BINS = ("below_minus2cm", "minus2_to_0cm", "nominal", "0_to_2cm", "above_2cm")
 
 
@@ -50,8 +51,10 @@ class TerrainCourse:
         self.cfg = cfg
         self.enabled = mode == "curriculum"
         self.level = STAGES.index(mode) if mode in STAGES else 0
-        self.window = torch.zeros(4, 2, device=device)
+        # Per group: full attempts, official successes, old strict successes.
+        self.window = torch.zeros(4, 3, device=device)
         self.last_rates = torch.zeros(4, device=device)
+        self.last_strict_rates = torch.zeros_like(self.last_rates)
 
     def update(self, counts):
         # Called once per PPO iteration. Late completions from a preceding level
@@ -62,17 +65,27 @@ class TerrainCourse:
         if self.window[:, 0].amin().item() < self.cfg.window_per_group:
             return
         self.last_rates.copy_(self.window[:, 1] / self.window[:, 0])
+        self.last_strict_rates.copy_(self.window[:, 2] / self.window[:, 0])
         if self.level < len(STAGES) - 1 and self.last_rates.amin().item() >= self.cfg.promotion_rates[self.level]:
             self.level += 1
         self.window.zero_()
 
     def state_dict(self):
-        return dict(level=self.level, window=self.window.clone(), last_rates=self.last_rates.clone())
+        return dict(level=self.level, down_success_rule=DOWN_SUCCESS_RULE, window=self.window.clone(),
+                    last_rates=self.last_rates.clone(), last_strict_rates=self.last_strict_rates.clone())
 
     def load_state_dict(self, state):
         self.level = state["level"]
+        if state.get("down_success_rule") != DOWN_SUCCESS_RULE:
+            # Old v2 checkpoints used the last three ticks only. Retain their
+            # terrain level but never mix two definitions in one decision.
+            self.window.zero_()
+            self.last_rates.zero_()
+            self.last_strict_rates.zero_()
+            return
         self.window.copy_(state["window"])
         self.last_rates.copy_(state["last_rates"])
+        self.last_strict_rates.copy_(state["last_strict_rates"])
 
 
 class TerrainBatch:
