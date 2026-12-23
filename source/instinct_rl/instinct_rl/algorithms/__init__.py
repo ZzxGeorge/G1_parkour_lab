@@ -32,6 +32,7 @@ from .estimator import EstimatorPPO, EstimatorTPPO
 from .heterogeneous_dagger import HeterogeneousMultiExpertDagger
 from .lipschitz import LipschitzPPO
 from .ppo import PPO
+from .mirror_teacher import MirrorTeacherPPO
 from .critic_warmup_ppo import CriticWarmupPPO
 from .action_keep_ppo import ActionKeepPPO
 from .tppo import TPPO
@@ -52,6 +53,7 @@ class WasabiEstimatorPPO(WasabiAlgoMixin, EstimatorPPO):
 
 __all__ = [
     "PPO",
+    "MirrorTeacherPPO",
     "CriticWarmupPPO",
     "ActionKeepPPO",
     "TPPO",

@@ -296,6 +296,7 @@ def main():
     if args_cli.env_cfg:
         env_cfg = load_yaml(os.path.join(log_dir, "params", "env.yaml"))
     env_cfg = cli_args.update_env_cfg(env_cfg, args_cli)
+    cli_args.configure_mirror_frame(env_cfg, args_cli, resume_path if agent_cfg.load_run is not None else None)
     # Playback can also use the training task ID or a saved training config.
     # Keep the overlay disabled in training, but enable it here for depth PPO/DAgger.
     if isinstance(env_cfg, dict):

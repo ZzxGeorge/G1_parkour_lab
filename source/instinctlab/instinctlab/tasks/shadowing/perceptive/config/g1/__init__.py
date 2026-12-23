@@ -114,6 +114,20 @@ for task_id, config_file, env_class, runner_file, runner_class in (
         "G1PerceptiveVaultPPORunnerCfg",
     ),
     (
+        "Instinct-Composable-Climb58-Mirror-G1-v0",
+        "mirror_teacher_cfg",
+        "MirrorTeacherEnvCfg",
+        "instinct_rl_mirror_cfg",
+        "MirrorTeacherRunnerCfg",
+    ),
+    (
+        "Instinct-Composable-Climb58-Mirror-G1-Play-v0",
+        "mirror_teacher_cfg",
+        "MirrorTeacherPlayEnvCfg",
+        "instinct_rl_mirror_cfg",
+        "MirrorTeacherRunnerCfg",
+    ),
+    (
         "Instinct-Perceptive-Parkour-Climb58-G1-v0",
         "perceptive_parkour_cfg",
         "G1ParkourClimb58EnvCfg",

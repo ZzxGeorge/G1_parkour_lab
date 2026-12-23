@@ -202,6 +202,14 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         log_root_path = args_cli.logroot
 
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
+    if agent_cfg.resume:
+        if os.path.isabs(agent_cfg.load_run):
+            resume_path = get_checkpoint_path(
+                os.path.dirname(agent_cfg.load_run), os.path.basename(agent_cfg.load_run), agent_cfg.load_checkpoint
+            )
+        else:
+            resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+    cli_args.configure_mirror_frame(env_cfg, args_cli, resume_path if agent_cfg.resume else None)
     # specify directory for logging runs: {time-stamp}_{run_name}
     log_dir = datetime.now().strftime("%Y%m%d_%H%M%S")
     if getattr(env_cfg, "run_name", None):
@@ -216,10 +224,6 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     log_dir = os.path.join(log_root_path, log_dir)
 
     if agent_cfg.resume:
-        if os.path.isabs(agent_cfg.load_run):
-            resume_path = get_checkpoint_path(os.path.dirname(agent_cfg.load_run), os.path.basename(agent_cfg.load_run), agent_cfg.load_checkpoint)  # type: ignore
-        else:
-            resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         print(f"[INFO] Resuming experiment from directory: {resume_path}")
         resume_run_name = os.path.basename(os.path.dirname(resume_path))
         # Also accept a checkpoint copied into a directory without a timestamp.

@@ -33,6 +33,8 @@ def add_instinct_rl_args(parser: argparse.ArgumentParser):
         "--experiment_name", type=str, default=None, help="Name of the experiment folder where logs will be stored."
     )
     arg_group.add_argument("--run_name", type=str, default=None, help="Run name suffix to the log directory.")
+    arg_group.add_argument("--coordinate_frame", choices=("global", "object", "edge"),
+                           help="Climb58 Mirror pelvis frame. Defaults to the config or the loaded checkpoint.")
     arg_group.add_argument(
         "--loco_env_fraction", type=_env_fraction, default=None,
         help="Masked-Transition tasks: Loco environment fraction in (0, 1); the rest are Transition. "
@@ -51,6 +53,24 @@ def add_instinct_rl_args(parser: argparse.ArgumentParser):
     arg_group.add_argument(
         "--log_project_name", type=str, default=None, help="W&B project name when using --logger wandb."
     )
+
+
+def configure_mirror_frame(env_cfg, args_cli, checkpoint=None):
+    """Choose the Stage 1B.2 frame before naming the run and constructing the environment."""
+    if args_cli.task not in ("Instinct-Composable-Climb58-Mirror-G1-v0", "Instinct-Composable-Climb58-Mirror-G1-Play-v0"):
+        if args_cli.coordinate_frame is not None:
+            raise ValueError("--coordinate_frame requires a Climb58 Mirror task.")
+        return
+
+    import torch
+    from instinct_rl.composable_parkour.mirror_frames import configure_frame
+
+    # Map tensors lazily. Only the frame metadata is needed before the runner loads weights.
+    state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True) if checkpoint else None
+    frame = configure_frame(env_cfg, args_cli.coordinate_frame, state)
+    if not isinstance(env_cfg, dict):
+        env_cfg.run_name = f"Climb58Mirror_{frame}"
+    print(f"[Climb58Mirror] coordinate_frame={frame}")
 
 
 def update_env_cfg(env_cfg, args_cli: argparse.Namespace):
