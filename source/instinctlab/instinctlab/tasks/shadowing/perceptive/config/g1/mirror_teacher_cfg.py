@@ -223,6 +223,11 @@ class MirrorTeacherPlayEnvCfg(MirrorTeacherEnvCfg):
     def __post_init__(self):
         super().__post_init__()
         self.scene.num_envs = 1
+        # Avoid reserving the 4096-env training contact stream in pinned host
+        # memory for a single viewer or a small batch of evaluation replicas.
+        self.sim.physx.gpu_max_rigid_contact_count = 2**20
+        self.sim.physx.gpu_max_rigid_patch_count = 5 * 2**15
+        self.sim.physx.gpu_collision_stack_size = 2**26
         self.observations.policy.enable_corruption = False
         self.events.add_joint_default_pos = None
         self.events.base_com = None

@@ -124,6 +124,7 @@ class TeacherIntegrationTests(unittest.TestCase):
             for cls in (module.MirrorTeacherEnvCfg, module.MirrorTeacherPlayEnvCfg):
                 cfg = cls()
                 cfg.scene = SimpleNamespace(motion_reference=SimpleNamespace())
+                cfg.sim = SimpleNamespace(physx=SimpleNamespace(gpu_max_rigid_contact_count=2**27))
                 cfg.events, cfg.terminations, cfg.curriculum = Mock(), Mock(), Mock()
                 cfg.observations, cfg.rewards = Mock(), Mock()
                 tracking = object()
@@ -131,6 +132,8 @@ class TeacherIntegrationTests(unittest.TestCase):
                 cfg.__post_init__()
                 self.assertEqual(cfg.monitors, {"shadowing_position": tracking})
                 self.assertIsNone(cfg.scene.robot_reference)
+                self.assertEqual(cfg.sim.physx.gpu_max_rigid_contact_count,
+                                 2**20 if cls is module.MirrorTeacherPlayEnvCfg else 2**27)
 
     def test_coordinate_ablation(self):
         env = TrackingFixture()

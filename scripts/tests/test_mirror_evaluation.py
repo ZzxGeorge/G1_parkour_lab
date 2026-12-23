@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import torch
 
@@ -158,6 +158,9 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual(args.coordinate_frame, "global")
             self.assertEqual((args.terrain, args.height_delta), ("late", -.05))
             self.assertEqual((args.exit, args.play, args.episodes), ("left", "down_mirror", 1))
+            with patch.object(ev.sys, "argv", ["eval.py", *ckpt, "--play", args.play, "--exit", "left", "--info"]):
+                self.assertIs(ev.launch_app(lambda options: options, args), args)
+                self.assertEqual(ev.sys.argv, ["eval.py", "--info"])
 
 
 if __name__ == "__main__":

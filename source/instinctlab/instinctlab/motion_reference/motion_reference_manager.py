@@ -1072,8 +1072,6 @@ class MotionReferenceManager(SensorBase):
         """Invalidates the scene elements."""
         # call parent
         super()._invalidate_initialize_callback(event)
-        # set all existing views to None to invalidate them
-        delattr(self, "_physics_sim_view")
-        delattr(self, "_view")
-        if hasattr(self, "_reference_view"):
-            delattr(self, "_reference_view")
+        # STOP can also follow an unsuccessful startup before the views exist.
+        for name in ("_physics_sim_view", "_view", "_reference_view"):
+            self.__dict__.pop(name, None)

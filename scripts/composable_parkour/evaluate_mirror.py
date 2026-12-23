@@ -62,6 +62,14 @@ def parse_args(launcher, argv=None):
     return args
 
 
+def launch_app(launcher, args):
+    # SimulationApp also parses sys.argv and forwards unknown flags to Kit.
+    # Keep --play, --exit and checkpoint paths local to this script. AppLauncher
+    # receives its parsed options and forwards explicit --kit_args itself.
+    sys.argv = [sys.argv[0], *(arg for arg in sys.argv[1:] if arg in ("--info", "--verbose"))]
+    return launcher(args)
+
+
 def load_policy(runner, path, *, cfg=None, coordinate_frame=None):
     """The original global-frame Climb58 teacher also has 448 inputs. Check semantics explicitly."""
     import torch
@@ -249,6 +257,7 @@ def play(env, policy, args, app):
 
 def run(args, app):
     import gymnasium as gym
+    import omni.timeline
     import torch
     from isaaclab.sim import create_new_stage
     from isaaclab_tasks.utils import parse_env_cfg
@@ -259,7 +268,13 @@ def run(args, app):
 
     results = [{"checkpoint": str(path)} for path in args.checkpoint]
     sides = ("straight", "left", "right") if args.side_exits else (args.exit,)
+    timeline = omni.timeline.get_timeline_interface()
     for i, side in enumerate(sides):
+        # Issuing PLAY on an already running timeline can skip initialization
+        # of the new scene. Let gym.make own the first physics reset.
+        if not timeline.is_stopped():
+            timeline.stop()
+            app.update()
         if i:
             create_new_stage()
         n = 1 if args.play else args.episodes * (4 if side == "straight" else 2)
@@ -303,7 +318,7 @@ if __name__ == "__main__":
     from isaaclab.app import AppLauncher
 
     options = parse_args(AppLauncher)
-    launcher = AppLauncher(options)
+    launcher = launch_app(AppLauncher, options)
     try:
         run(options, launcher.app)
     finally:
