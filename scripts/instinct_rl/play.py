@@ -106,6 +106,7 @@ parser.add_argument(
     action="store_true",
     help="Print per-episode observation/action differences and robot/box positions during playback.",
 )
+parser.add_argument("--climb58-trace", help="Save pre-reset Stage 1B.1 contacts to a new NPZ during single-env trace.")
 parser.add_argument(
     "--keyboard_control",
     action="store_true",
@@ -161,6 +162,10 @@ if args_cli.stage2_teacher_takeover_step is not None:
     args_cli.num_envs = 2
 if args_cli.max_episodes is not None and (args_cli.max_episodes < 1 or not args_cli.trace_episodes):
     parser.error("--max_episodes requires --trace_episodes and a positive episode count.")
+if args_cli.climb58_trace and (
+    not args_cli.trace_episodes or not args_cli.load_run or args_cli.task != "Instinct-Perceptive-Parkour-Climb58-G1-Play-v0"
+):
+    parser.error("--climb58-trace requires the original Climb58 Play task, --load_run and --trace_episodes.")
 if args_cli.keyboard_control:
     if args_cli.headless:
         parser.error("--keyboard_control requires a visible Isaac Sim window (omit --headless).")
@@ -585,6 +590,7 @@ def main():
     trace_height_slice = None
     trace_body_ids = None
     trace_contact_ids = None
+    contact_trace = None
     if args_cli.trace_episodes:
         offset = 0
         for name, shape in trace_obs_format.items():
@@ -606,6 +612,13 @@ def main():
         )
         physics_hash = hashlib.sha256(physics_values.numpy().tobytes()).hexdigest()[:16]
         print(f"[trace] seed={env.unwrapped.cfg.seed} physics_hash={physics_hash}", flush=True)
+        if args_cli.climb58_trace:
+            from instinct_rl.composable_parkour.contacts import ContactTrace
+
+            if obs.shape[1] != 448:
+                raise ValueError("Expected the native 448D Climb58 teacher.")
+            contact_trace = ContactTrace(env.unwrapped, resume_path, physics_hash)
+            env.unwrapped.termination_manager.compute = contact_trace
         contact_sensor = env.unwrapped.scene.sensors.get("contact_forces")
         if contact_sensor is not None and all(
             name in robot.body_names and name in contact_sensor.body_names for name in body_names
@@ -868,10 +881,14 @@ def main():
                 if timestep == args_cli.video_length:
                     break
     finally:
+        if contact_trace is not None:
+            env.unwrapped.termination_manager.compute = contact_trace.compute
         if keyboard_subscription is not None:
             keyboard_input.unsubscribe_from_keyboard_events(keyboard, keyboard_subscription)
         env.close()
 
+    if contact_trace is not None:
+        contact_trace.save(args_cli.climb58_trace)
     if args_cli.video:
         subprocess.run(
             [

@@ -52,10 +52,8 @@ KP = ARMATURE * _OMEGA**2
 KD = 4 * ARMATURE * _OMEGA
 
 
-def build_model(urdf: Path = URDF, friction=.6):
+def load_rev10_spec(urdf: Path = URDF):
     """Import the tracked URDF and STL files in memory, keeping the source tree read-only."""
-    if not np.isfinite(friction) or friction <= 0.:
-        raise ValueError("Ground friction must be finite and positive.")
     doc = ET.parse(urdf).getroot()
     ET.SubElement(doc, "link", name="world")
     root = ET.SubElement(doc, "joint", name="floating_base_joint", type="floating")
@@ -64,7 +62,13 @@ def build_model(urdf: Path = URDF, friction=.6):
     # MuJoCo's virtual filesystem works with both non-ASCII Windows paths and Linux.
     names = {elem.attrib["filename"] for elem in doc.iter("mesh")}
     assets = {name: (urdf.parent / name).read_bytes() for name in names}
-    spec = mj.MjSpec.from_string(ET.tostring(doc, encoding="unicode"), assets=assets)
+    return mj.MjSpec.from_string(ET.tostring(doc, encoding="unicode"), assets=assets)
+
+
+def build_model(urdf: Path = URDF, friction=.6):
+    if not np.isfinite(friction) or friction <= 0.:
+        raise ValueError("Ground friction must be finite and positive.")
+    spec = load_rev10_spec(urdf)
     spec.option.timestep = DT / SUBSTEPS
     spec.option.integrator = mj.mjtIntegrator.mjINT_IMPLICITFAST
     spec.option.cone = mj.mjtCone.mjCONE_ELLIPTIC
