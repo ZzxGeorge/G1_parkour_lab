@@ -27,6 +27,10 @@ def adapter(buffer):
     path = ROOT / "source/instinctlab/instinctlab/tasks/shadowing/perceptive/config/g1/mirror_teacher_cfg.py"
     spec = importlib.util.spec_from_file_location(package + ".mirror_teacher_cfg", path)
     module = importlib.util.module_from_spec(spec)
+    class Climb58Parent:
+        def __post_init__(self):
+            pass
+
     mdp = SimpleNamespace(illegal_contact=None)
     managers = SimpleNamespace(EventTermCfg=Mock(), ManagerTermBase=Mock, SceneEntityCfg=Mock(),
                                TerminationTermCfg=SimpleNamespace)
@@ -36,7 +40,7 @@ def adapter(buffer):
         "isaaclab.utils": SimpleNamespace(configclass=lambda x: x),
         "instinctlab.motion_reference.motion_reference_manager": SimpleNamespace(MotionReferenceManager=object),
         package + ".mirror_buffer": buffer,
-        package + ".perceptive_parkour_cfg": SimpleNamespace(G1ParkourClimb58EnvCfg=object),
+        package + ".perceptive_parkour_cfg": SimpleNamespace(G1ParkourClimb58EnvCfg=Climb58Parent),
         "tracking.perceptive.perceptive_env_cfg": SimpleNamespace(TerminationsCfg=object),
     }):
         spec.loader.exec_module(module)
@@ -113,6 +117,21 @@ class TrackingFixture:
 
 
 class TeacherIntegrationTests(unittest.TestCase):
+    def test_train_and_play_monitor_config(self):
+        _, buffer = _load_buffer()
+        module = adapter(buffer)
+        with patch.object(module, "_configure_platforms"):
+            for cls in (module.MirrorTeacherEnvCfg, module.MirrorTeacherPlayEnvCfg):
+                cfg = cls()
+                cfg.scene = SimpleNamespace(motion_reference=SimpleNamespace())
+                cfg.events, cfg.terminations, cfg.curriculum = Mock(), Mock(), Mock()
+                cfg.observations, cfg.rewards = Mock(), Mock()
+                tracking = object()
+                cfg.monitors = SimpleNamespace(dataset=object(), shadowing_position=tracking)
+                cfg.__post_init__()
+                self.assertEqual(cfg.monitors, {"shadowing_position": tracking})
+                self.assertIsNone(cfg.scene.robot_reference)
+
     def test_coordinate_ablation(self):
         env = TrackingFixture()
         env.reset()

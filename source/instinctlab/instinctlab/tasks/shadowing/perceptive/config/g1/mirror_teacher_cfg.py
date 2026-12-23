@@ -189,7 +189,12 @@ class MirrorTeacherEnvCfg(G1ParkourClimb58EnvCfg):
         self.terminations.illegal_reset_contact.time_out = False
         self.events.bin_fail_counter_smoothing = None
         self.curriculum.beyond_adaptive_sampling = None
-        self.monitors.dataset = None
+        # MonitorManager resolves every entry, including None. Omit the full-clip
+        # dataset monitor while retaining the six tracking monitors.
+        self.monitors = {name: term for name, term in vars(self.monitors).items() if name != "dataset"}
+        # The parent scene removes this field when debug visualization is off.
+        # Keep it explicitly disabled so Gym can format the config on errors.
+        self.scene.robot_reference = None
         self.events.reset_robot = EventTermCfg(
             func=reset_teacher, mode="reset", params={"xy_noise": .15, "joint_noise": .10}
         )
