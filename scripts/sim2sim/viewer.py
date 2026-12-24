@@ -10,7 +10,7 @@ from .limits_panel import HEIGHT, WIDTH, LimitsPanel
 from .robot import DT
 
 
-_KEYS = {getattr(glfw, "KEY_" + key): key for key in (*"WSADQERP123", "SPACE")}
+_KEYS = {getattr(glfw, "KEY_" + key): key for key in (*"WSADQERPGT123", "SPACE")}
 
 
 def _bind_controls(window, keyboard, camera, panel):
@@ -97,12 +97,21 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
     if width == 0 or height == 0:
         return
     rect = mj.MjrRect(0, 0, width, height)
-    camera.lookat[:] = (*robot.position[:2], .8)
+    camera.lookat[:2] = robot.position[:2]
+    if keyboard.spawn is None:
+        camera.lookat[2] = .8
+    else:
+        # Follow the change in elevation without reproducing every stride in the camera.
+        camera.lookat[2] += .1 * (robot.position[2] - camera.lookat[2])
     mj.mjv_updateScene(robot.model, robot.data, option, None, camera, mj.mjtCatBit.mjCAT_ALL, scene)
     measured = robot.velocity()
     _velocity_arrows(scene, robot, command, measured)
     mj.mjr_render(rect, scene, context)
-    status = "FALLEN - R to reset" if robot.fallen else ("PAUSED - P to resume" if keyboard.paused else "RUNNING")
+    status = "FALLEN - R to reset" if robot.stopped else ("PAUSED - P to resume" if keyboard.paused else "RUNNING")
+    if keyboard.spawn is not None:
+        # A visual reference for manual quarter turns. Never feed it into the student.
+        heading = np.degrees(np.arctan2(robot.rotation[1, 0], robot.rotation[0, 0]))
+        status += f"    Heading {heading:+.1f} deg"
     x, y, yaw = keyboard.limits
     info = (f"G1    {status}    {robot.data.time:.1f} s\n"
             f"Limits    X {x:.2f}    Y {y:.2f}    Z yaw {yaw:.2f}\n"
@@ -111,19 +120,21 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
             f"Actual  (blue)      {measured[0]:+.2f}    {measured[1]:+.2f}    {measured[2]:+.2f}")
     help_text = ("W/S forward/back    A/D strafe    Q/E turn    1/2/3 presets\n"
                  "L limits    Space stop    P pause    R reset    Esc quit")
+    if keyboard.spawn is not None:
+        help_text += f"\nG ground    T platform    Reset location: {keyboard.spawn}"
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPLEFT, rect, info, "", context)
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_BOTTOMLEFT, rect, help_text, "", context)
     glfw.swap_buffers(window)
 
 
-def run_viewer(robot, policy, keyboard):
+def run_viewer(robot, policy, keyboard, *, title="Stage 1A"):
     error = "Cannot open a GLFW window. Use a graphical desktop with OpenGL (DISPLAY on Linux) or --headless."
     if not glfw.init():
         raise RuntimeError(error)
     window = context = panel = None
     try:
         width, height, position = _window_layout()
-        window = glfw.create_window(width, height, "G1 | Stage 1A | MuJoCo", None, None)
+        window = glfw.create_window(width, height, f"G1 | {title} | MuJoCo", None, None)
         if not window:
             raise RuntimeError(error)
         glfw.make_context_current(window)
@@ -131,6 +142,9 @@ def run_viewer(robot, policy, keyboard):
         camera = mj.MjvCamera()
         mj.mjv_defaultCamera(camera)
         camera.distance, camera.azimuth, camera.elevation = 3., 55., -13.
+        if keyboard.spawn is not None:
+            camera.distance, camera.azimuth, camera.elevation = 4.8, 60., -18.
+            camera.lookat[2] = robot.position[2]
         panel = LimitsPanel(window, keyboard)
         if position is not None:
             left, top, panel_left = position
@@ -147,10 +161,14 @@ def run_viewer(robot, policy, keyboard):
             if glfw.window_should_close(window):
                 break
             if keyboard.reset:
-                robot.reset()
+                if keyboard.spawn is None:
+                    robot.reset()
+                else:
+                    robot.reset(keyboard.spawn)
+                    camera.lookat[2] = robot.position[2]
                 keyboard.reset = False
             command = keyboard.command()
-            if not keyboard.paused and not robot.fallen:
+            if not keyboard.paused and not robot.stopped:
                 robot.step(policy(robot.observe(command)))
             _draw(window, robot, camera, scene, option, context, keyboard, command)
             panel.draw()

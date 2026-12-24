@@ -1,4 +1,4 @@
-"""CPU inference from a Stage 1A Runner checkpoint, without Isaac Lab or motion data."""
+"""CPU inference from Stage 1A and Stage 2 checkpoints, without Isaac Lab or motion data."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -7,6 +7,7 @@ import numpy as np
 import torch
 
 from instinct_rl.amp_features import AMP_POLICY_DIM, AMP_POLICY_TERMS, G1_JOINT_ORDER
+from instinct_rl.composable_parkour.height_stage2 import STUDENT_DIM, STUDENT_SCHEMA
 from instinct_rl.modules.mlp import MlpModel
 from instinct_rl.modules.normalizer import EmpiricalNormalization
 
@@ -43,11 +44,30 @@ def _check_contract(state):
 
 def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
     """Return the deterministic mean action for one raw 368-D policy observation."""
+    return _load_actor(path, AMP_POLICY_DIM, _check_contract)
+
+
+def _check_height_contract(state):
+    # Match validate_student_checkpoint without importing the training algorithms
+    # and their teacher-loading dependencies in the standalone player.
+    if (not isinstance(state, dict) or state.get("stage2_version") != 1
+            or state.get("student_obs_dim") != STUDENT_DIM
+            or tuple(map(tuple, state.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
+        raise ValueError("Expected a Composable Stage 2 checkpoint with the 995D student schema.")
+
+
+def load_height_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
+    """Return the deterministic student action for one raw 995-D observation."""
+    return _load_actor(path, STUDENT_DIM, _check_height_contract)
+
+
+def _load_actor(path, obs_dim, check_contract):
+    """Both routes use the same ELU MLP, linear action head and policy RMS."""
     path = Path(path).expanduser()
     if not path.is_file():
         raise FileNotFoundError(f"Missing policy checkpoint: {path}")
     state = torch.load(path, map_location="cpu", weights_only=True)
-    _check_contract(state)
+    check_contract(state)
     model = state.get("model_state_dict")
     stats = state.get("policy_normalizer_state_dict")
     if not isinstance(model, dict) or not isinstance(stats, dict):
@@ -55,14 +75,14 @@ def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
 
     # Mirror ActorCritic.act_inference. Discard critic, exploration noise, D
     # and optimizer tensors when this function returns. Never update the RMS.
-    actor = MlpModel(AMP_POLICY_DIM, _HIDDEN, len(G1_JOINT_ORDER), torch.nn.ELU).model
-    normalizer = EmpiricalNormalization(AMP_POLICY_DIM)
+    actor = MlpModel(obs_dim, _HIDDEN, len(G1_JOINT_ORDER), torch.nn.ELU).model
+    normalizer = EmpiricalNormalization(obs_dim)
     weights = {k.removeprefix("actor."): v for k, v in model.items() if k.startswith("actor.")}
     try:
         actor.load_state_dict(weights, strict=True)
         normalizer.load_state_dict(stats, strict=True)
     except RuntimeError as exc:
-        raise ValueError(f"Incompatible 368-to-29 actor or policy normalizer: {exc}") from exc
+        raise ValueError(f"Incompatible {obs_dim}-to-29 actor or policy normalizer: {exc}") from exc
     if not all(torch.isfinite(v).all() for v in (*actor.parameters(), *normalizer.buffers())):
         raise ValueError("Non-finite actor weights or normalization statistics.")
     if (normalizer.std < 0).any():
@@ -73,8 +93,8 @@ def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
     @torch.inference_mode()
     def predict(observation: np.ndarray) -> np.ndarray:
         raw = np.array(observation, dtype=np.float32, copy=True, order="C")
-        if raw.shape != (AMP_POLICY_DIM,) or not np.isfinite(raw).all():
-            raise ValueError(f"Expected one finite observation of shape ({AMP_POLICY_DIM},).")
+        if raw.shape != (obs_dim,) or not np.isfinite(raw).all():
+            raise ValueError(f"Expected one finite observation of shape ({obs_dim},).")
         action = actor(normalizer(torch.from_numpy(raw)[None]))[0].numpy()
         if not np.isfinite(action).all():
             raise ValueError("Policy returned a non-finite joint action.")

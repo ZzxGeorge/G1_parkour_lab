@@ -1,4 +1,4 @@
-"""Standalone Stage 1A inference, without importing Isaac Lab or Kit."""
+"""Standalone G1 inference, without importing Isaac Lab or Kit."""
 
 from pathlib import Path
 import sys

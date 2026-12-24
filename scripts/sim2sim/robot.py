@@ -65,7 +65,8 @@ def load_rev10_spec(urdf: Path = URDF):
     return mj.MjSpec.from_string(ET.tostring(doc, encoding="unicode"), assets=assets)
 
 
-def build_model(urdf: Path = URDF, friction=.6):
+def build_spec(urdf: Path = URDF, friction=.6):
+    """Shared plane, G1 and drives. A player can add fixed geometry before compilation."""
     if not np.isfinite(friction) or friction <= 0.:
         raise ValueError("Ground friction must be finite and positive.")
     spec = load_rev10_spec(urdf)
@@ -95,11 +96,17 @@ def build_model(urdf: Path = URDF, friction=.6):
         drive = spec.add_actuator(name=name, target=name, trntype=mj.mjtTrn.mjTRN_JOINT,
                                   forcelimited=True, forcerange=[-EFFORT[i], EFFORT[i]])
         drive.set_to_position(kp=KP[i], kv=KD[i])
-    return spec.compile()
+    return spec
+
+
+def build_model(urdf: Path = URDF, friction=.6):
+    return build_spec(urdf, friction).compile()
 
 
 class G1:
     """One free pelvis, 29 independently driven joints, no mocap or support forces."""
+
+    stop_on_fall = True
 
     def __init__(self, model):
         self.model = model
@@ -121,9 +128,9 @@ class G1:
         self.last_action = np.zeros(N_DOF, dtype=np.float32)
         self.reset()
 
-    def reset(self):
+    def reset(self, position=(0., 0., INITIAL_Z)):
         mj.mj_resetData(self.model, self.data)
-        self.data.qpos[self.root_q:self.root_q+7] = (0., 0., INITIAL_Z, 1., 0., 0., 0.)
+        self.data.qpos[self.root_q:self.root_q+7] = (*position, 1., 0., 0., 0.)
         self.data.qpos[self.q] = DEFAULT_Q
         self.data.ctrl[self.drives] = DEFAULT_Q
         self.last_action.fill(0.)
@@ -142,6 +149,10 @@ class G1:
         # Playback stop heuristic, independent of Isaac's contact termination.
         return self.position[2] < .35 or self.rotation[2, 2] < .35
 
+    @property
+    def stopped(self):
+        return self.stop_on_fall and self.fallen
+
     def yaw_rotation(self):
         axis = self.rotation[:2, 0]
         c, s = axis / max(np.linalg.norm(axis), 1.e-9)
@@ -152,16 +163,20 @@ class G1:
         v = self.data.qvel[self.root_v:self.root_v+6]
         return np.r_[self.yaw_rotation().T @ v[:2], self.rotation[2] @ v[3:6]]
 
+    def proprioception(self):
+        """Current pelvis and joint channels in policy order, before history stacking."""
+        d = self.data
+        # MuJoCo stores angular free-joint velocity in the body frame already.
+        omega = d.qvel[self.root_v+3:self.root_v+6]
+        return -self.rotation[2], omega, d.qpos[self.q] - DEFAULT_Q, d.qvel[self.v], self.last_action
+
     def observe(self, command):
         d = self.data
         # All 16 x 17 vertical rays hit the *same* infinite plane. Isaac Lab
         # subtracts 0.5 m from the link origin height, not the ray start (+20 m).
         height = d.xpos[self.torso, 2] - d.geom_xpos[self.ground, 2] - .5
         scan = np.full(SCAN_SIZE, np.clip(height, -1., 1.))
-        # MuJoCo stores angular free-joint velocity in the body frame already.
-        omega = d.qvel[self.root_v+3:self.root_v+6]
-        obs = np.concatenate((scan, command, -self.rotation[2], omega, d.qpos[self.q] - DEFAULT_Q,
-                              d.qvel[self.v], self.last_action)).astype(np.float32)
+        obs = np.concatenate((scan, command, *self.proprioception())).astype(np.float32)
         if obs.shape != (AMP_POLICY_DIM,) or not np.isfinite(obs).all():
             raise ValueError("Invalid G1 policy observation.")
         return obs

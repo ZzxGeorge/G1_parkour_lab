@@ -32,7 +32,7 @@ def latest_checkpoint(run):
     return checkpoints[max(checkpoints)] if checkpoints else None
 
 
-def select_checkpoint(path, logs=ROOT / "logs/instinct_rl"):
+def select_checkpoint(path, logs=ROOT / "logs/instinct_rl", *, experiments=EXPERIMENTS, title="Stage 1A"):
     if path is not None:
         path = path.expanduser().resolve()
         if path.is_file():
@@ -44,15 +44,15 @@ def select_checkpoint(path, logs=ROOT / "logs/instinct_rl"):
         raise FileNotFoundError(f"Expected a .pt checkpoint or a run containing model_N.pt: {path}")
 
     choices = []
-    for experiment in EXPERIMENTS:
+    for experiment in experiments:
         folder = logs / experiment
         if folder.is_dir():
             for run in sorted(folder.iterdir(), reverse=True):
                 if run.is_dir() and (latest := latest_checkpoint(run)):
                     choices.append(latest)
     if not choices:
-        raise FileNotFoundError(f"No Fusion or AMP runs under {logs}. Supply --checkpoint FILE_OR_RUN.")
-    print("Stage 1A runs (highest saved iteration per run)")
+        raise FileNotFoundError(f"No {title} runs under {logs}. Supply --checkpoint FILE_OR_RUN.")
+    print(f"{title} runs (highest saved iteration per run)")
     for index, checkpoint in enumerate(choices, 1):
         print(f"  [{index}] {checkpoint.relative_to(logs)}")
     if not sys.stdin.isatty():
@@ -77,9 +77,9 @@ def run_headless(robot, policy, command, seconds, warmup):
         v = robot.velocity()
         if i >= n_warmup:
             velocities.append(v)
-        if (i + 1) % round(1 / DT) == 0 or robot.fallen or i + 1 == n_warmup + steps:
+        if (i + 1) % round(1 / DT) == 0 or robot.stopped or i + 1 == n_warmup + steps:
             print(f"t={robot.data.time:6.2f}s  target={target}  measured={v.round(3)}  pelvis_z={robot.position[2]:.3f}")
-        if robot.fallen:
+        if robot.stopped:
             print("FALLEN (playback stop threshold)")
             return 1
     mean = np.mean(velocities, axis=0)
@@ -87,8 +87,8 @@ def run_headless(robot, policy, command, seconds, warmup):
     return 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run_player(parser, *, title, experiments, policy_loader, robot_factory):
+    """Both players use the same menu, command ranges, graphical controls and headless loop."""
     parser.add_argument("--checkpoint", type=Path, help="Native model_N.pt or one run directory. Omit for a menu.")
     parser.add_argument("--speed", type=float, default=.5, help="Initial X/Y command limits in m/s (default 0.5).")
     parser.add_argument("--yaw-rate", type=float, default=1., help="Initial yaw limit in rad/s (default 1).")
@@ -106,23 +106,24 @@ def main():
         parser.error("Use finite --seconds > 0 and --warmup >= 0.")
     vx, vy, wz = args.command or (0., 0., 0.)
     if not (-MAX_REVERSE <= vx <= MAX_LIMITS[0] and abs(vy) <= MAX_LIMITS[1] and abs(wz) <= MAX_LIMITS[2]):
-        parser.error("Command outside Stage 1A limits: vx [-0.7,1.5], vy +/-0.7, wz +/-1.57.")
+        parser.error("Command outside limits: vx [-0.7,1.5], vy +/-0.7, wz +/-1.57.")
     command = np.array([vx, vy, wz], dtype=np.float32)
     if args.headless:
         os.environ["MUJOCO_GL"] = "disable"
     try:
-        from .robot import G1, build_model
         torch.set_num_threads(1)
-        keyboard = Keyboard(args.speed, args.yaw_rate)
-        path = select_checkpoint(args.checkpoint)
+        keyboard = Keyboard(args.speed, args.yaw_rate, spawn=getattr(args, "spawn", None))
+        path = select_checkpoint(args.checkpoint, experiments=experiments, title=title)
         print(f"Checkpoint: {path}", flush=True)
-        policy = load_policy(path)
-        robot = G1(build_model(friction=args.friction))
+        policy = policy_loader(path)
+        robot = robot_factory(args)
         if args.headless:
             return run_headless(robot, policy, command, seconds, warmup)
         from .viewer import run_viewer
         print("Hold W/S, A/D, Q/E. L speed limits, Space stop, P pause, R reset, Esc quit.")
-        run_viewer(robot, policy, keyboard)
+        if keyboard.spawn is not None:
+            print("G reset on ground, T reset on platform. No automatic reset or fall stop.")
+        run_viewer(robot, policy, keyboard, title=title)
         return 0
     except ImportError as exc:
         parser.exit(2, f"{exc}\nInstall dependencies with python -m pip install -r scripts/sim2sim/requirements.txt\n")
@@ -130,6 +131,15 @@ def main():
         parser.exit(2, f"Sim2sim error: {exc}\n")
     except KeyboardInterrupt:
         return 130
+
+
+def main():
+    def make_robot(args):
+        from .robot import G1, build_model
+        return G1(build_model(friction=args.friction))
+
+    return run_player(argparse.ArgumentParser(description=__doc__), title="Stage 1A", experiments=EXPERIMENTS,
+                      policy_loader=load_policy, robot_factory=make_robot)
 
 
 if __name__ == "__main__":

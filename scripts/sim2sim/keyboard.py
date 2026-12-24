@@ -11,12 +11,13 @@ MAX_REVERSE = .7
 class Keyboard:
     """Hold a key to drive. A stop clears held keys until the next fresh press."""
 
-    def __init__(self, speed=.5, yaw_rate=1.):
+    def __init__(self, speed=.5, yaw_rate=1., *, spawn=None):
         if not (0. < speed <= MAX_LIMITS[0] and 0. < yaw_rate <= MAX_LIMITS[2]):
             raise ValueError("Expected speed in (0, 1.5] m/s and yaw-rate in (0, 1.57] rad/s.")
         self.initial_limits = (speed, min(MAX_LIMITS[1], speed), yaw_rate)
         self.limits = list(self.initial_limits)
         self.keys = set()
+        self.spawn = spawn  # Only the platform player enables spawn selection.
         self.reset = False
         self.paused = False
 
@@ -30,6 +31,9 @@ class Keyboard:
         self.limits[:] = self.initial_limits
 
     def press(self, key):
+        if self.spawn is not None and key in ("G", "T"):
+            self.spawn = "ground" if key == "G" else "platform"
+            key = "R"
         if key in ("SPACE", "R", "P"):
             self.keys.clear()
             if key == "R":
