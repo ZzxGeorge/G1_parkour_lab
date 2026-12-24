@@ -7,8 +7,7 @@ import torch
 import yaml
 
 
-def initialize_student(actor_critic, policy_normalizer, checkpoint_path, expected_schema):
-    path = Path(checkpoint_path).expanduser()
+def _legacy_schema(path):
     agent_path = path.parent / "params" / "agent.yaml"
     if not path.is_file() or not agent_path.is_file():
         raise FileNotFoundError(f"Need an exact student checkpoint and its params/agent.yaml: {path}")
@@ -17,6 +16,19 @@ def initialize_student(actor_critic, policy_normalizer, checkpoint_path, expecte
     schema = config.get("algorithm", {}).get("student_obs_schema")
     if schema is None:
         raise ValueError(f"Missing algorithm.student_obs_schema in {agent_path}")
+    return schema, agent_path
+
+
+def initialize_student(actor_critic, policy_normalizer, checkpoint_path, expected_schema, *, schema_validator=None):
+    path = Path(checkpoint_path).expanduser()
+    if schema_validator is None:
+        schema, schema_path = _legacy_schema(path)
+        checkpoint = None
+    else:
+        # Composable Stage 2 carries its own version and ordered term layout.
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+        schema_validator(checkpoint)
+        schema, schema_path = checkpoint["student_obs_schema"], path
     # YAML BaseLoader produces string dimensions; Hydra can also convert tuples to lists.
     # Normalize both sides so container type does not cause a false mismatch.
     try:
@@ -24,16 +36,17 @@ def initialize_student(actor_critic, policy_normalizer, checkpoint_path, expecte
         target_schema = [(name, int(dim)) for name, dim in expected_schema]
     except (TypeError, ValueError) as exc:
         raise ValueError(
-            f"Invalid student observation schema. Source ({agent_path}): {schema!r}; "
+            f"Invalid student observation schema. Source ({schema_path}): {schema!r}; "
             f"target PPO: {expected_schema!r}"
         ) from exc
     if source_schema != target_schema:
         raise ValueError(
             "Student observation order/history differs from the target PPO task.\n"
-            f"Source ({agent_path}, {sum(dim for _, dim in source_schema)}D): {source_schema}\n"
+            f"Source ({schema_path}, {sum(dim for _, dim in source_schema)}D): {source_schema}\n"
             f"Target PPO ({sum(dim for _, dim in target_schema)}D): {target_schema}"
         )
-    checkpoint = torch.load(path, map_location="cpu", weights_only=True)
+    if checkpoint is None:
+        checkpoint = torch.load(path, map_location="cpu", weights_only=True)
     state = checkpoint["model_state_dict"]
     actor = {key.removeprefix("actor."): value for key, value in state.items()
              if key.startswith("actor.")}

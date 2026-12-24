@@ -220,6 +220,9 @@ class OnPolicyRunner:
                 start = stop
                 self.alg.compute_returns(critic_obs if critic_obs is not None else obs)
 
+            # Save the actor that collected the selected window, before the next PPO update.
+            if self.log_dir is not None and getattr(self.alg, "save_best_natural", False):
+                self.save(os.path.join(self.log_dir, "best_natural.pt"))
             losses, stats = self.alg.update(self.current_learning_iteration)
             stop = time.time()
             learn_time = stop - start
@@ -362,6 +365,16 @@ class OnPolicyRunner:
             stat_values[k] = v.item()
             tag = k if k.startswith("Distill/") else "Train/" + k
             self.writer_mp_add_scalar(tag, stat_values[k], self.current_learning_iteration)
+
+        if hasattr(self.alg, "transition_metrics"):
+            # Copy all stage/source breakdowns together and keep the console readable.
+            for tag, value in self.alg.transition_metrics().items():
+                self.writer_mp_add_scalar(tag, value, self.current_learning_iteration)
+                if tag.startswith("Transition/selection/") or tag in (
+                    "Transition/up/level", "Transition/down/level",
+                    "Transition/up/last_window_success", "Transition/down/last_window_success",
+                ):
+                    stat_values[tag] = value
 
         self.writer_mp_add_scalar("Loss/learning_rate", self.alg.learning_rate, self.current_learning_iteration)
         self.writer_mp_add_scalar("Policy/mean_noise_std", mean_std.item(), self.current_learning_iteration)
@@ -533,6 +546,7 @@ class OnPolicyRunner:
             self.normalizers.get("policy"),
             path,
             self.cfg["student_obs_schema"],
+            schema_validator=getattr(self.alg, "student_schema_validator", None),
         )
         self.cfg["init_checkpoint"] = source
         if hasattr(self.alg, "initialize_action_reference"):

@@ -46,7 +46,7 @@ parser.add_argument(
     help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
 )
 parser.add_argument("--init_checkpoint", type=str, default=None,
-                    help="Initialize Stage III actor + normalizer from an exact distilled student PT.")
+                    help="Initialize Stage III or Composable 3A actor + normalizer from a distilled student PT.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -188,7 +188,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         print(f"[Height DAgger] Mirror frame={frame}, legacy_link_velocity={env_cfg.legacy_link_velocity}")
     if args_cli.init_checkpoint:
         if not getattr(agent_cfg, "requires_student_init", False):
-            raise ValueError("--init_checkpoint requires a unified PPO task.")
+            raise ValueError("--init_checkpoint requires a PPO task with student initialization.")
         if agent_cfg.resume:
             raise ValueError("Use either --init_checkpoint for new PPO or --resume for existing PPO.")
         agent_cfg.init_checkpoint = args_cli.init_checkpoint

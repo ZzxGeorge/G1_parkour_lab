@@ -23,7 +23,7 @@ if HAS_MUJOCO:
 
 
 class HeightControlsTests(unittest.TestCase):
-    def test_menu_lists_only_height_runs(self):
+    def test_menu_lists_both_height_routes_only(self):
         with tempfile.TemporaryDirectory() as folder:
             logs = Path(folder)
             for experiment in (*EXPERIMENTS, "g1_unified_omni_loco_amp_fusion"):
@@ -35,6 +35,7 @@ class HeightControlsTests(unittest.TestCase):
             with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="1"), redirect_stdout(out):
                 path = select_checkpoint(None, logs, experiments=EXPERIMENTS, title="Stage 2")
             self.assertEqual(path, logs / EXPERIMENTS[0] / "trial" / "model_3000.pt")
+            self.assertIn("g1_composable_transition_ppo_995d", out.getvalue())
             self.assertNotIn("amp_fusion", out.getvalue())
 
     def test_manual_spawn_and_limits(self):
