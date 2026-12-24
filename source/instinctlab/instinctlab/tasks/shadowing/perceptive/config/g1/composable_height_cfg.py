@@ -193,6 +193,13 @@ class HeightCommandsCfg(CommandCfg):
 
 
 @configclass
+class HeightPlayCommandsCfg:
+    # The student only needs velocity. Isaac Lab writes debug_vis on the
+    # command group after constructing its terms, so a plain dict is invalid.
+    base_velocity: ComposableVelocityCfg = ComposableVelocityCfg()
+
+
+@configclass
 class HeightPolicyCfg(AmpPolicyCfg):
     def __post_init__(self):
         super().__post_init__()
@@ -353,6 +360,7 @@ class ComposableHeightEnvCfg(MirrorTeacherEnvCfg):
 @configclass
 class ComposableHeightPlayEnvCfg(ComposableHeightEnvCfg):
     student_only: bool = True
+    commands: HeightPlayCommandsCfg = HeightPlayCommandsCfg()
 
     def __post_init__(self):
         super().__post_init__()
@@ -364,8 +372,6 @@ class ComposableHeightPlayEnvCfg(ComposableHeightEnvCfg):
         self.events.physics_material = None
         self.events.randomize_rigid_body_mass = None
         self.events.reset_robot.params.update(xy_noise=0., joint_noise=0.)
-        # Reference targets are needed only for reset and scoring at inference.
-        self.commands = {"base_velocity": self.commands.base_velocity}
         self.configure()
 
     def configure(self, group="all", direction="random", loco_surface="mixed", up_start_frame=None):
@@ -374,7 +380,7 @@ class ComposableHeightPlayEnvCfg(ComposableHeightEnvCfg):
         if up_start_frame is not None:
             buffer.up_full_start_frame = up_start_frame
         buffer.adaptive_rsi_enabled = False
-        self.commands["base_velocity"].direction = direction
+        self.commands.base_velocity.direction = direction
 
 
 class ComposableHeightEnv(InstinctRlEnv):

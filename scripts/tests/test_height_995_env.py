@@ -30,12 +30,14 @@ def task_module(buffer):
     with patch.dict(sys.modules, {
         "isaaclab.envs": NS(mdp=NS(time_out=lambda env: env.timeout)),
         "isaaclab.managers": managers, "isaaclab.sensors.ray_caster": NS(patterns=None),
-        "isaaclab.utils": NS(configclass=lambda c: dataclass(c) if c.__name__ == "HeightBufferCfg" else c),
+        "isaaclab.utils": NS(configclass=lambda c: dataclass(c) if c.__name__ in (
+            "HeightBufferCfg", "HeightPlayCommandsCfg",
+        ) else c),
         "instinctlab": lab, "instinctlab.envs": lab.envs, "instinctlab.envs.mdp": mdp,
         "instinctlab.managers": NS(DummyRewardCfg=object),
         "instinctlab.tasks.locomotion.config.g1.omni_loco_amp_env_cfg": NS(AmpPolicyCfg=object, AmpTerminationsCfg=object),
         "tracking.perceptive.perceptive_env_cfg": NS(CommandCfg=object),
-        name + ".composable_velocity": NS(ComposableVelocityCfg=object),
+        name + ".composable_velocity": NS(ComposableVelocityCfg=type("VelocityCfg", (), {"debug_vis": False})),
         name + ".mirror_buffer": buffer, name + ".mirror_teacher_cfg": adapter(buffer),
     }):
         lab.envs.InstinctRlEnv = object
@@ -177,13 +179,24 @@ class HeightEnvironmentTests(unittest.TestCase):
         torch.testing.assert_close(buf.start_index, starts)
         self.assertEqual(buf._reset_count.tolist(), [4] * 4)
 
+    def test_play_velocity_command_group(self):
+        task = task_module(_load_buffer()[1])
+        play = task.ComposableHeightPlayEnvCfg()
+        play.scene = NS(motion_reference=NS(motion_buffers={"mirror": task.HeightBufferCfg()}))
+        play.configure(group="loco", direction="forward", loco_surface="flat")
+        self.assertEqual(list(vars(play.commands)), ["base_velocity"])
+        self.assertEqual(play.commands.base_velocity.direction, "forward")
+        # CommandManager sets this attribute after reading the configured terms.
+        play.commands.debug_vis = play.commands.base_velocity.debug_vis
+        self.assertFalse(play.commands.debug_vis)
+        self.assertIsInstance(task.ComposableHeightEnvCfg().commands, task.HeightCommandsCfg)
+
     def test_student_full_starts_share_the_reference_clock(self):
         data, buffer = _load_buffer()
         task = task_module(buffer)
         cfg = task.HeightBufferCfg()
         play = task.ComposableHeightPlayEnvCfg()
         play.scene = NS(motion_reference=NS(motion_buffers={"mirror": cfg}))
-        play.commands = {"base_velocity": NS()}
         view = NS(shared_metatype=NS(dof_names=G1_JOINT_ORDER), get_dof_limits=lambda: torch.zeros(1, 29, 2))
         buf = task.HeightBuffer(cfg, view, LINKS, None, torch.device("cpu"))
         buf.enable_trajectories()
