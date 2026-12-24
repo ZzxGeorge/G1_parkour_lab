@@ -30,6 +30,9 @@ parser.add_argument(
     "--logroot", type=str, default=None, help="Override default log root path, typically `log/instinct_rl/`."
 )
 parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy training iterations.")
+parser.add_argument("--stage2_loco_checkpoint", help="Override the 995D student's Fusion teacher.")
+parser.add_argument("--stage2_climb58_checkpoint", help="Override the 995D student's Mirror teacher.")
+parser.add_argument("--stage2_check", action="store_true", help="Probe the 995D student and teachers before training.")
 parser.add_argument("--fusion_step_tune", action="store_true",
                     help="Enable turn and sidestep rewards for G1 Fusion training (repeat on resume).")
 parser.add_argument("--fusion_spin_weight", type=float, choices=(-.12, -.08),
@@ -72,6 +75,10 @@ stage2_train_tasks = {
     "Instinct-Unified-Height-Dagger-G1-v0",
     "Instinct-Unified-Height-Dagger-Hist5-G1-v0",
 }
+if (args_cli.stage2_check or args_cli.stage2_loco_checkpoint or args_cli.stage2_climb58_checkpoint) and (
+    args_cli.task != "Instinct-Composable-Height-DAgger-995D-G1-v0"
+):
+    parser.error("The 995D teacher overrides and --stage2_check require the Composable height DAgger task.")
 if args_cli.stage2_focus_weight_2x and args_cli.task not in stage2_train_tasks:
     parser.error("--stage2_focus_weight_2x requires a Stage II DAgger training task.")
 if args_cli.amp_dataset is not None and args_cli.task != "Instinct-Unified-OmniLoco-AMP-G1-v0":
@@ -153,6 +160,20 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     # override configurations with non-hydra CLI arguments
     agent_cfg = cli_args.update_instinct_rl_cfg(agent_cfg, args_cli)
     env_cfg = cli_args.update_env_cfg(env_cfg, args_cli)
+    if args_cli.task == "Instinct-Composable-Height-DAgger-995D-G1-v0":
+        from instinct_rl.composable_parkour.mirror_frames import configure_frame
+
+        teachers = {entry["name"]: entry for entry in agent_cfg.algorithm.teachers}
+        for key, override in (("loco", args_cli.stage2_loco_checkpoint), ("mirror", args_cli.stage2_climb58_checkpoint)):
+            path = os.path.abspath(os.path.expanduser(override or teachers[key]["checkpoint"]))
+            if not os.path.isfile(path):
+                raise FileNotFoundError(f"Stage 2 {key} teacher not found: {path}")
+            teachers[key]["checkpoint"] = path
+        # Resolve the native pelvis convention before the very first observation.
+        frame = configure_frame(env_cfg, state=torch.load(
+            teachers["mirror"]["checkpoint"], weights_only=True, map_location="cpu", mmap=True,
+        ))
+        print(f"[Height DAgger] Mirror frame={frame}, legacy_link_velocity={env_cfg.legacy_link_velocity}")
     if args_cli.init_checkpoint:
         if not getattr(agent_cfg, "requires_student_init", False):
             raise ValueError("--init_checkpoint requires a unified PPO task.")
@@ -258,6 +279,10 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     # create runner from instinct-rl
     runner = OnPolicyRunner(env, agent_cfg.to_dict(), log_dir=log_dir, device=agent_cfg.device)
+    if args_cli.stage2_check:
+        from instinct_rl.composable_parkour.height_stage2 import check_initial_batch
+
+        check_initial_batch(runner, env)
     # # write git state to logs
     runner.add_git_repo_to_log(__file__)
     # load the checkpoint

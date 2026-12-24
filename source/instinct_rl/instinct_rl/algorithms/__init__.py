@@ -30,6 +30,7 @@
 
 from .estimator import EstimatorPPO, EstimatorTPPO
 from .heterogeneous_dagger import HeterogeneousMultiExpertDagger
+from .composable_dagger import ComposableHeightDagger
 from .lipschitz import LipschitzPPO
 from .ppo import PPO
 from .mirror_teacher import MirrorTeacherPPO
@@ -60,6 +61,7 @@ __all__ = [
     "EstimatorPPO",
     "EstimatorTPPO",
     "HeterogeneousMultiExpertDagger",
+    "ComposableHeightDagger",
     "LipschitzPPO",
     "VaeDistill",
     "VaePpoDistill",

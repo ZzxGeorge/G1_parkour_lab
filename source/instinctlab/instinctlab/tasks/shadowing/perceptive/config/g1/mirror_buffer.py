@@ -22,10 +22,13 @@ class MirrorBuffer(MotionBuffer):
         # All workers need all four groups (mp_split_method="None").
         self.cache = build_cache(self.isaac_joint_names, self.link_of_interests, self.cfg.exit_side, self.device)
 
+    def _reference_groups(self, ids):
+        return group_ids(ids, self.cfg.group)
+
     def set_env_ids_assignments(self, env_ids):
         super().set_env_ids_assignments(env_ids)
         ids = torch.arange(env_ids.start, env_ids.stop, device=self.device)
-        self.group = group_ids(ids, self.cfg.group)
+        self.group = self._reference_groups(ids)
         self.terrain = TerrainBatch(self.cfg, self.group, self.cache)
         self.angular_width = torch.ones_like(self.terrain.delta_h)
         self.edge_origin = self.terrain.edge_origin

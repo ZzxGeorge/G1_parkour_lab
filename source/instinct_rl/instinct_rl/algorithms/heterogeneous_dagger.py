@@ -487,6 +487,8 @@ class HeterogeneousMultiExpertDagger(PPO):
             rollin = (torch.rand(obs.shape[0], device=self.device) < rollin_prob) & valid
         executed = torch.where(rollin.unsqueeze(-1), labels, student_action)
         self.transition.actions = executed.detach()
+        # Keep the actual draw for rollout diagnostics, even when the two actions coincide.
+        self.transition.teacher_rollin = rollin.detach()
         self.transition.action_labels = labels.detach()
         self.transition.teacher_route = route.unsqueeze(-1).detach()
         self.transition.teacher_valid_mask = valid.float().unsqueeze(-1).detach()

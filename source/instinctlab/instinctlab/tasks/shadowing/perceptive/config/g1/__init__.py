@@ -5,6 +5,19 @@ import gymnasium as gym
 from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
+for play in ("", "Play"):
+    gym.register(
+        id=f"Instinct-Composable-Height-DAgger-995D-G1{'-Play' if play else ''}-v0",
+        entry_point=f"{task_entry}.composable_height_cfg:ComposableHeightEnv",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{task_entry}.composable_height_cfg:ComposableHeight{play}EnvCfg",
+            "instinct_rl_cfg_entry_point": (
+                f"{agents.__name__}.instinct_rl_composable_height_cfg:ComposableHeight{play}RunnerCfg"
+            ),
+        },
+    )
+
 stage2_env_module = f"{task_entry}.unified_height_dagger_cfg"
 stage2_env_entry_points = {
     "Instinct-Unified-Height-Dagger-G1-v0": f"{stage2_env_module}:G1UnifiedHeightDaggerEnv",
