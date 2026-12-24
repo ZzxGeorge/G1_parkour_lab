@@ -46,6 +46,9 @@ class MirrorBuffer(MotionBuffer):
         if not self.cfg.rsi:
             self.start_index[ids] = 0
             return
+        self._sample_starts(ids)
+
+    def _sample_starts(self, ids):
         # Alternate full and RSI resets *within* each group, including
         # asynchronous single-environment resets. No pooling across groups.
         member = self._membership[ids]

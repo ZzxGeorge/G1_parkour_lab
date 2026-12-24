@@ -12,8 +12,10 @@ from isaaclab.utils import configclass
 
 import instinctlab.envs.mdp as instinct_mdp
 from instinct_rl.amp_features import AMP_POLICY_TERMS, G1_JOINT_ORDER
+from instinct_rl.composable_parkour.adaptive_rsi import AdaptiveRsi
 from instinct_rl.composable_parkour.height_stage2 import (
     STUDENT_DIM, STUDENT_SCHEMA, STUDENT_TERMS, end_reason, loco_platforms, native_scan, sample_groups,
+    supervision_end,
 )
 from instinct_rl.composable_parkour.mirror_terrain import box_geometry
 from instinctlab.envs import InstinctRlEnv
@@ -37,6 +39,14 @@ class HeightBuffer(MirrorBuffer):
         super().set_env_ids_assignments(env_ids)
         # Loco resets must not advance the up-original RSI counter.
         self._membership[self.loco] = False
+        self.start_source = torch.zeros_like(self.group)
+        self.sampler = AdaptiveRsi(self.cache, self.cfg, len(self.group)) if self.cfg.rsi else None
+
+    def _sample_starts(self, ids):
+        member = self._membership[ids]
+        ordinal = ((member.cumsum(0) + self._reset_count) * member).sum(1)
+        self._reset_count += member.sum(0)
+        self.start_index[ids], self.start_source[ids] = self.sampler.sample(self.group[ids], ordinal)
 
     def reset(self, env_ids, symmetric_augmentation_mask_buffer):
         super().reset(env_ids, symmetric_augmentation_mask_buffer)
@@ -53,6 +63,24 @@ class HeightBufferCfg(MirrorBufferCfg):
     loco_surface: str = "mixed"
     platform_fraction: float = .2  # per new locomotion episode
     edge_margin: float = .55
+    # Source-frame bounds apply only to interior draws. Full starts use tick zero.
+    up_rsi_frames: tuple[int, int] = (44, 235)
+    down_rsi_frames: tuple[int, int] = (250, 321)
+    adaptive_rsi_enabled: bool = True
+    full_start_fraction: float = .50
+    adaptive_final_fraction: float = .25
+    adaptive_start_iteration: int = 1000
+    adaptive_end_iteration: int = 2000
+    adaptive_bin_duration_s: float = .2
+    adaptive_kernel_size: int = 3
+    adaptive_kernel_decay: float = .8
+    adaptive_ema_alpha: float = .05
+    adaptive_min_visits: int = 8
+    adaptive_student_window_s: float = .2
+    adaptive_min_student_fraction: float = .5
+    adaptive_full_only: bool = True
+    adaptive_collapse_height_m: float = .35
+    adaptive_bin_log_interval: int = 50
 
 
 def reset_height(env, env_ids, xy_noise, joint_noise):
@@ -183,19 +211,37 @@ class HeightSegmentEnd(SegmentEnd):
         xy = data.root_link_pos_w[:, :2] - env.scene.env_origins[:, :2]
         limit = .5 * min(terrain.cfg.sizes[0]) - buffer.cfg.edge_margin
         boundary = buffer.platform_loco & (xy.abs().amax(1) >= limit)
+        illegal = tm.get_term("illegal_reset_contact")
         reason = end_reason(buffer.sample_group, index >= buffer.end_index, mdp.time_out(env),
-                            boundary, fallen, lost, tm.get_term("illegal_reset_contact"))
+                            boundary, fallen, lost, illegal)
         score = self.metrics.update(
             buffer.group, data.root_link_pos_w, data.root_link_lin_vel_w, ref.data.base_pos_w[:, 0],
             data.body_link_pos_w[:, self.feet], data.body_link_quat_w[:, self.feet],
             self.contact.data.net_forces_w[:, self.bodies], env.scene.env_origins + buffer.edge_origin,
             buffer.edge_basis, reason, depth=terrain.depth, span=terrain.span, top=terrain.top, offset=terrain.offset,
         )
+        if not env.cfg.student_only:
+            relative = data.root_link_pos_w - env.scene.env_origins - buffer.edge_origin
+            lateral = (relative * buffer.edge_basis[:, :, 1]).sum(1) + terrain.offset
+            reason, score["completed"], score["physical_failure"] = supervision_end(
+                buffer.sample_group, buffer.start_index, score, reason,
+                lateral.abs() <= terrain.span * .5, illegal,
+            )
+            # Attribute a tracking termination to physical collapse only with
+            # independent evidence. This diagnostic never terminates an episode.
+            height = data.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
+            inverted = (height < buffer.cfg.adaptive_collapse_height_m) & (data.projected_gravity_b[:, 2] > 0.)
+            score["physical_failure"] |= (reason == 2) & (inverted | (index >= buffer.end_index))
+            # Capture the outgoing reference before the scene resamples it.
+            # The first legal down RSI tick can coincide with the full start.
+            score.update(cache_index=index, source_frame=buffer.cache.source_frame[buffer.group, index],
+                         start_source=buffer.start_source.clone(), episode_step=env.episode_length_buf.clone(),
+                         tracking_lost=lost & ~illegal)
         velocity = torch.cat((data.root_lin_vel_b[:, :2], data.root_ang_vel_b[:, 2:3]), dim=1)
         vx, vy, wz = (velocity - env.command_manager.get_command("base_velocity")).abs().unbind(1)
         score.update(
             group=buffer.sample_group, start_index=buffer.start_index.clone(), reason=reason,
-            fall=fallen.clone(), boundary=reason == 4, platform_loco=buffer.platform_loco.clone(),
+            fall=reason == 1, boundary=reason == 4, platform_loco=buffer.platform_loco.clone(),
             error_vx=vx, error_vy=vy, error_wz=wz, height_bin=terrain.height_bin.clone(),
             short_box=terrain.short_box.clone(), delta_h=terrain.delta_h.clone(),
         )
@@ -287,6 +333,7 @@ class ComposableHeightPlayEnvCfg(ComposableHeightEnvCfg):
     def configure(self, group="all", direction="random", loco_surface="mixed"):
         buffer = self.scene.motion_reference.motion_buffers["mirror"]
         buffer.selection, buffer.rsi, buffer.loco_surface = group, False, loco_surface
+        buffer.adaptive_rsi_enabled = False
         self.commands["base_velocity"].direction = direction
 
 

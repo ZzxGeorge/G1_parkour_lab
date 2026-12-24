@@ -57,6 +57,13 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         if {(s.route_id, s.name, s.expected_obs_dim) for s in self.specs} != {(0, "loco", 368), (1, "mirror", 448)}:
             raise ValueError("Stage 2 requires the Fusion and Mirror teachers with their native observations.")
         self.group_weights = torch.tensor(GROUP_WEIGHTS, device=self.device)
+        self.sampler = None
+
+    def configure_action_contract(self, env):
+        super().configure_action_contract(env)
+        self.env = env
+        self.buffer = env.unwrapped.scene["motion_reference"].motion_buffers["mirror"]
+        self.sampler = self.buffer.sampler
 
     def configure_policy_normalizer(self, normalizer, obs_format):
         if normalizer is None or any(t.normalizer is None for t in self.teacher_adapters):
@@ -69,7 +76,8 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         super().init_storage(num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards)
         # Same [time, env] indices as RoutedActionLabelRollout. No group or route enters the MLP.
         self.sample_groups = torch.empty((num_transitions_per_env, num_envs), device=self.device, dtype=torch.long)
-        self.counts = torch.zeros((2 * len(GROUPS), 14), device=self.device)
+        # Keep the original combined RSI metrics as well as all three sources.
+        self.counts = torch.zeros((3 * len(GROUPS), 16), device=self.device)
 
     def _route_and_valid(self, obs_pack, batch_size):
         route, valid, group = (obs_pack[k].to(self.device).reshape(batch_size)
@@ -84,16 +92,19 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
     def process_env_step(self, rewards, dones, infos, next_obs, next_critic_obs):
         # The environment snapshots the outgoing episode before automatic resets.
         row = infos["stage2"]
-        ids = self.sample_groups[self.storage.step] + len(GROUPS) * (row["start_index"] > 0).long()
+        ids = self.sample_groups[self.storage.step] + len(GROUPS) * row["start_source"]
         done = dones.reshape(-1).bool()
         tr = self.transition
         valid = tr.teacher_valid_mask.reshape(-1).bool()
         mse = (tr.action_mean - tr.action_labels).square().mean(-1)
+        if self.sampler is not None:
+            self.sampler.record(row, done, valid, tr.teacher_rollin, mse)
         values = torch.stack((
             torch.ones_like(done), valid, tr.teacher_rollin, torch.where(valid, mse, 0.0),
             done, done & row["fall"], done & row["completed"], done & row["correct_side"],
             done & (row["lead"] == 0), done & (row["lead"] == 1), done & (row["lead"] < 0),
             row["error_vx"], row["error_vy"], row["error_wz"],
+            row["episode_step"] == 1, done & row["tracking_lost"],
         ), dim=1)
         self.counts.index_add_(0, ids, values)
         super().process_env_step(rewards, dones, infos, next_obs, next_critic_obs)
@@ -119,8 +130,9 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         # Distill tags always describe training trajectories, including teacher interventions.
         # The independent student evaluator reports physical performance without interventions.
         stats = {"Distill/rollin_probability": self.counts.new_tensor(self._teacher_rollin_prob())}
-        starts = self.counts.view(2, len(GROUPS), -1)
+        starts = self.counts.view(3, len(GROUPS), -1)
         totals = starts.sum(0)
+        by_start = (starts[0], starts[1:].sum(0))
         for i, group in enumerate(GROUPS):
             prefix = f"Distill/{group}/"
             steps, valid, rollin, mse, n, falls = totals[i, :6]
@@ -130,11 +142,19 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
             stats[prefix + "rollin_rate"] = rollin / steps.clamp_min(1)
             stats[prefix + "fall_rate"] = falls / n.clamp_min(1)
             if i == 0:
-                for axis, error in zip(("vx", "vy", "wz"), totals[i, -3:]):
+                for axis, error in zip(("vx", "vy", "wz"), totals[i, 11:14]):
                     stats[prefix + "error_" + axis] = error / steps.clamp_min(1)
                 continue
+            stats[prefix + "tracking_lost_rate"] = totals[i, 15] / n.clamp_min(1)
+            # Count starts on first use, not at completion (which favors shorter RSI episodes).
+            for j, source in enumerate(("full", "uniform_rsi", "adaptive_rsi")):
+                stats[prefix + source + "_ratio"] = starts[j, i, 14] / totals[i, 14].clamp_min(1)
+                if j:
+                    episodes = starts[j, i, 4]
+                    stats[prefix + source + "/episodes"] = episodes.clone()
+                    stats[prefix + source + "/completion"] = starts[j, i, 6] / episodes.clamp_min(1)
             for j, start in enumerate(("full", "rsi")):
-                n, falls, completed, correct, left, right, unknown = starts[j, i, 4:11]
+                n, falls, completed, correct, left, right, unknown = by_start[j][i, 4:11]
                 base = prefix + start + "/"
                 stats[base + "episodes"] = n.clone()
                 for key, value in (("completion", completed), ("fall_rate", falls), ("correct_side", correct),
@@ -159,13 +179,24 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
             updates += 1
         self.storage.clear()
         self.current_learning_iteration = current_learning_iteration + 1
+        if self.sampler is not None:
+            self.sampler.finish_rollout(self.current_learning_iteration)
+            stats.update(self.sampler.metrics())
+            stats["Distill/adaptive_rsi_target"] = total.new_tensor(self.sampler.target_ratio)
         mean = total / max(updates, 1)
         stats["Distill/optimizer_steps"] = total.new_tensor(updates)
         stats["grad_norm"] = gradients["grad_norm"] / updates if updates else total
         return {"distillation_loss": mean, "total_loss": mean}, stats
 
+    def adaptive_rsi_bins(self):
+        return None if self.sampler is None else self.sampler.diagnostics()
+
     def state_dict(self):
+        sampling = None
+        if self.sampler is not None:
+            sampling = dict(self.sampler.state_dict(), reset_count=self.buffer._reset_count)
         return dict(super().state_dict(), stage2_version=1, student_obs_dim=STUDENT_DIM,
+                    adaptive_rsi=sampling,
                     student_obs_schema=STUDENT_SCHEMA, iter=self.current_learning_iteration,
                     stage2_rollin=(self.rollout_mode, self.teacher_rollin_start_prob,
                                    self.teacher_rollin_end_prob, self.teacher_rollin_decay_iterations))
@@ -178,3 +209,11 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         self.learning_rate = self.optimizer.param_groups[0]["lr"]
         (self.rollout_mode, self.teacher_rollin_start_prob, self.teacher_rollin_end_prob,
          self.teacher_rollin_decay_iterations) = state_dict["stage2_rollin"]
+        if self.sampler is not None:
+            sampling = state_dict.get("adaptive_rsi")
+            self.sampler.restore(sampling, self.current_learning_iteration)
+            if sampling is not None:
+                self.buffer._reset_count.copy_(sampling["reset_count"])
+            # Runner initialization already sampled iteration zero. Discard that
+            # unused scene so the first resumed action sees the restored curriculum.
+            self.env.reset()

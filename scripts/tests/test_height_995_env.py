@@ -82,7 +82,7 @@ class HeightEnvironmentTests(unittest.TestCase):
         self.assertTrue((buf.group[~buf.loco] == buf.sample_group[~buf.loco] - 1).all())
         self.assertEqual(buf.start_index[buf.loco].sum(), 0)
         for group in range(1, 5):
-            self.assertEqual((buf.start_index[buf.sample_group == group] > 0).sum(), 2)
+            self.assertEqual((buf.start_source[buf.sample_group == group] == 1).sum(), 2)
         origins = torch.arange(n * 3).float().reshape(n, 3)
         state = data.MotionReferenceState.make_empty(n, 29)
         buf.fill_init_reference_state(ids, origins, state)
@@ -125,15 +125,19 @@ class HeightEnvironmentTests(unittest.TestCase):
         robot.data.body_link_pos_w = ref.data.link_pos_w[:, 0, 2:4]
         robot.data.body_link_quat_w = ref.data.link_quat_w[:, 0, 2:4]
         robot.data.root_lin_vel_b = robot.data.root_ang_vel_b = torch.zeros(n, 3)
+        robot.data.projected_gravity_b = torch.tensor([0., 0., -1.]).expand(n, 3).clone()
+        robot.data.projected_gravity_b[3, 2] = 1.
+        robot.data.root_link_pos_w[3, 2] = origins[3, 2] + .2
         scene.sensors = {"contact_forces": NS(body_names=BODIES, data=NS(net_forces_w=torch.zeros(n, len(BODIES), 3)))}
         env.num_envs, env.device, env.extras, env.timeout = n, "cpu", {}, flags
-        env.termination_manager = NS(get_term=lambda key: flags)
+        env.termination_manager = NS(get_term=lambda key: ((ids == 3) | (ids == 5)) if key == "tracking_lost" else flags)
         env.command_manager = NS(get_command=lambda key: torch.ones(n, 3))
         env.cfg = NS(student_only=False)
         end = task.HeightSegmentEnd(None, env)
         end.reset(ids)
         self.assertEqual(end(env)[:3].tolist(), [False, True, True])
         self.assertEqual(env.stage2_step["reason"][:3].tolist(), [-1, 0, 4])
+        self.assertEqual(env.stage2_step["physical_failure"][[1, 3, 5]].tolist(), [True, True, False])
         torch.testing.assert_close(env.stage2_step["error_vx"], torch.ones(n))
 
         starts = buf.start_index.clone()

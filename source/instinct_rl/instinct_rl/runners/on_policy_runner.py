@@ -419,6 +419,8 @@ class OnPolicyRunner:
             )
 
         if not self.is_mp_rank_other_process():
+            if hasattr(self.alg, "adaptive_rsi_bins"):
+                self._log_adaptive_rsi_bins()
             lines = [
                 "#" * 80,
                 f"Learning iteration {self.current_learning_iteration + 1}/{locs['tot_iter']}",
@@ -445,6 +447,18 @@ class OnPolicyRunner:
             print("\n".join(lines), flush=True)
             if self.logger == "wandb":
                 self.writer.flush(self.current_learning_iteration)
+
+    def _log_adaptive_rsi_bins(self):
+        """Write bin traces without expanding the console or synchronizing once per scalar."""
+        bins = self.alg.adaptive_rsi_bins()
+        if not bins:
+            return
+        series = [(f"Distill/{group}/bins/{name}", values)
+                  for group, metrics in bins.items() for name, values in metrics.items()]
+        flat = torch.cat([values for _, values in series]).detach().cpu()
+        for (prefix, _), row in zip(series, flat.split([values.numel() for _, values in series])):
+            for index, value in enumerate(row.tolist()):
+                self.writer.add_scalar(f"{prefix}/{index:02d}", value, self.current_learning_iteration)
 
     def add_git_repo_to_log(self, repo_path):
         self.git_status_repos.append(repo_path)

@@ -11,6 +11,29 @@
 - `composable_dagger.py` 沿用原有教师适配和采样流程。学生使用独立归一化器、ELU、隐藏层 [256, 128, 128]，输出 29 维。按组计算有效动作 MSE 后加权，空组退出权重归一化，整批无效则跳过更新。接管概率随累计训练轮数从 1 线性降到 0，第 2000 轮后继续查询教师标签。
 - `Distill/` 下记录含接管的五组训练指标。技能的 `full` 与 `rsi` 分开统计，结合 `episodes` 读取。纯学生评测关闭接管、RSI、观测归一化更新和跟踪误差终止。按首次发起的全部回合计算物理成功率，先导脚单列。下台沿用 Mirror 的近期稳定双支撑与末帧有效支撑判据。
 
+## Adaptive RSI 与监督窗口
+
+`composable_height_cfg.py` 中的 `HeightBufferCfg` 集中保存参数。`adaptive_rsi_enabled` 默认开启。开关只控制四组技能内的 RSI 抽样，两种设置共用合法窗口和物理完成判据，均保留 50% 默认起点。行走、教师接管、有效标签门控、观测和五组 MSE 权重不变。
+
+| 累计已完成轮数 | 默认起点 | 均匀 RSI | 自适应 RSI 目标 |
+|---|---:|---:|---:|
+| 0–1000 | 50% | 50% | 0% |
+| 1500 | 50% | 37.5% | 12.5% |
+| ≥2000 | 50% | 25% | 25% |
+| 关闭 | 50% | 50% | 0% |
+
+1000–2000 轮线性插值。四组独立更新。参考起点仍为原始上台第 0 帧和下台第 250 帧。两个 RSI 来源均通过 `source_frame` 筛选原始帧闭区间 44–235、250–321，对应 50 Hz 缓存索引 37–195、0–59。下台的索引 0 可由多种来源抽到，因此独立记录抽样来源。
+
+训练时在首次有效登顶承重或越过选定出口并稳定恢复后结束当前片段。若下台 RSI 从动作中途开始、缺失初始化前的台面承重记录，则要求在指定出口外、横向范围内稳定恢复。完整下台仍须依次完成台面承重、跨边、着地和恢复。纯学生回放和评测始终从完整起点开始，保留原有末帧计分，便于横向比较。
+
+采样参考 [BeyondMimic 的时间分桶与非因果核](https://github.com/HybridRobotics/whole_body_tracking/blob/main/source/whole_body_tracking/whole_body_tracking/tasks/tracking/mdp/commands.py)。本任务按实际访问归一化，每 10 个控制步一桶，覆盖完整窗口，上台 23 桶、下台 10 桶。
+
+- 每回合每桶在离开该桶或片段结束时结算一次。默认只使用完整起点、有有效标签、最近 0.2 秒至少一半动作由学生实际执行的访问。短片段按已执行步数计算。历史跨 rollout 保留，复位时清空。
+- 跌倒、到达参考末尾仍未完成、跟踪丢失且骨盆倒置并低于地面上方 0.35 m 计为失败。单纯跟踪丢失、非法初始接触、外部复位不计入该次失败率。先导脚不影响完成。
+- 逐 rollout 对新增失败数除以新增有效访问数，以 0.05 更新 EMA。没有新访问时保留旧值。每桶累计至少 8 次有效访问才能影响概率。无可用失败信息时按合法帧均匀抽样，实际来源计为均匀 RSI。
+- 默认从当前桶向前传播 3 桶，权重依次为 1、0.8、0.64。超出初始化上限的失败将整组权重移回最后可用准备窗口。边缘桶按合法帧数折算，先抽桶，再在桶内均匀抽帧。MSE 仅用于诊断。
+- `Distill/<技能>/` 记录三类起点占比、完成率、跟踪丢失率、采样熵、最大概率、最难桶和平均失败率。`hardest_bin` 为零基编号，缺少有效失败分布时为 −1。`bins/<指标>/<编号>` 在首轮及每 50 轮写入各桶 EMA 失败率、概率、访问数、失败数、跟踪丢失数及动作 MSE。`Distill/adaptive_rsi_target` 是课程目标，实际比例看各组 `adaptive_rsi_ratio`。
+
 ## 云端使用
 
 以下命令从仓库根目录执行。训练默认使用任务书指定的 Fusion `model_31000.pt` 和 Mirror `model_19000.pt`，各自的运行目录需要保留 `params/agent.yaml`。可通过 `STAGE2_LOCO_CHECKPOINT`、`STAGE2_CLIMB58_CHECKPOINT` 或优先级更高的 `--stage2_loco_checkpoint`、`--stage2_climb58_checkpoint` 覆盖，续训时沿用同一组教师。
@@ -25,6 +48,18 @@ bash scripts/composable_parkour/smoke_height_995.sh
 # 正式训练。每轮 24 步，每 500 轮保存一次
 bash train.sh --task Instinct-Composable-Height-DAgger-995D-G1-v0 \
   --headless --num_envs 4096 --max_iterations 3000
+```
+
+从零训练或续训均可加 `--adaptive_rsi_enabled true` 或 `--adaptive_rsi_enabled false`。旧权重沿用累计轮数，缺失的统计从零开始。新权重恢复 EMA、分桶计数、动作误差及课程进度，开关取本次配置。两个消融实验应使用同一份起点和相同的评测种子。
+
+```bash
+ROOT="$PWD/logs/instinct_rl/g1_composable_height_dagger_995d"
+SHARED=$(ls -t "$ROOT"/*/model_1000.pt | head -n 1)
+echo "$SHARED"
+# 分别启动实验。另一次将 true 换为 false，并沿用同一 SHARED
+bash train.sh --task Instinct-Composable-Height-DAgger-995D-G1-v0 \
+  --headless --num_envs 4096 --resume --load_run "$(dirname "$SHARED")" \
+  --checkpoint model_1000.pt --max_iterations 2000 --adaptive_rsi_enabled true
 ```
 
 按修改时间选择该实验下最新的学生权重。也可以直接给 `STUDENT` 赋指定文件路径。续训保存到新的运行目录，若需回放续训结果，请重新选择权重。
@@ -52,6 +87,8 @@ python scripts/composable_parkour/evaluate_height_995.py --checkpoint "$STUDENT"
 评测 JSON 默认写入 `logs/composable_parkour/height_995_eval/`。行走支持 `stand`、`forward`、`backward`、`side_left`、`side_right`、`pivot_left`、`pivot_right`、`mixed`，回放另支持 `random`。
 
 ## 验证范围
+
+Adaptive RSI 变更后共通过 19 项 CPU 测试，覆盖真实缓存映射、失败前的准备窗口、归因、EMA、采样课程、物理完成、日志与原有 Stage 2 和 Mirror 回归。另用合成环境和临时权重将计数设在 999 轮，跑一次真实 Runner 更新生成同一份 `model_1000.pt`，开关两种配置各续训一轮至 1001，验证了旧权重兼容性与纯学生加载。没有启动正式训练。
 
 本地通过 8 项新增 CPU 测试和 4 项 Mirror 动作回归测试。仓库检查通过 40 个 Gym 入口、机器人资源和 NPZ 完整性检查。使用仓库真实 Climb58 数据测试复位与参考，另用合成环境、临时教师权重和实际 OnPolicyRunner 完成 8 × 24 步单轮训练、保存、续训加载及纯学生输出对比。该测试模拟了 GPU 显存日志接口。
 

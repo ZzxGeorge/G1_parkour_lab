@@ -65,6 +65,26 @@ def end_reason(group, at_end, timed_out, boundary, fall, lost, illegal):
     return torch.where(fall, 1, reason)
 
 
+def supervision_end(group, start_index, score, reason, in_exit_lane, illegal):
+    """End a training segment as soon as the *measured* support gate succeeds.
+
+    A descent starting mid-step or in flight may have no measurable initial
+    double support. Only for those interior starts, accept a stable recovery
+    beyond the selected exit in its lane. Full starts retain the ordered gates.
+    """
+    down = group >= 3
+    partial = (start_index > 0) & ~score["top_supported"] & in_exit_lane
+    descent = score["beyond_exit"] & (score["landed"] | partial)
+    success = (group > 0) & score["recovered"] & (~down | descent)
+    success &= ~illegal & (reason != 1)
+    # An illegal spawn can fire both contact terms. A successful transfer on
+    # the same tick as tracking loss does not need further supervision.
+    reason = torch.where(success, 0, reason)
+    reason = torch.where(illegal, 3, reason)
+    failure = (group > 0) & ~success & ((reason == 1) | (reason == 0))
+    return reason, success, failure
+
+
 @torch.no_grad()
 def check_initial_batch(runner, env):
     """Opt-in server smoke probe. Check both frozen native policies before learning."""

@@ -105,6 +105,7 @@ class Stage2Tests(unittest.TestCase):
                     student = alg.actor_critic.act_inference(obs)
                     torch.testing.assert_close(executed, torch.where(valid[:, None], labels, student))
                     row = dict(group=group, start_index=t * route, completed=(group == 1), correct_side=(group == 4),
+                               start_source=t * route, episode_step=torch.ones_like(group), tracking_lost=group < 0,
                                lead=route, fall=(group == 2), error_vx=route.float() + 0.2,
                                error_vy=route.float(), error_wz=route.float())
                     alg.process_env_step(torch.zeros(8, 1), torch.ones(8), dict(stage2=row, observations=pack), obs, None)
