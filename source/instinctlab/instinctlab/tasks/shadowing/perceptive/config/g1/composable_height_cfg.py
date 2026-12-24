@@ -83,14 +83,19 @@ class HeightBufferCfg(MirrorBufferCfg):
     adaptive_bin_log_interval: int = 50
 
 
-def reset_height(env, env_ids, xy_noise, joint_noise):
+def _loco_top(terrain, ids=slice(None)):
+    """The standalone 3 m box omits the skill terrain's randomized height delta."""
+    return terrain.top[ids] - terrain.delta_h[ids]
+
+
+def reset_height(env, env_ids, xy_noise, joint_noise, loco_xy=None):
     """One write per tensor. Mirror supplies corrected root/link velocities and the local RSI clock."""
     buffer = _buffer(env)
     terrain = buffer.terrain
     robot = env.scene["robot"]
     origins = env.scene.env_origins[env_ids]
     loco, platform = buffer.loco[env_ids], buffer.platform_loco[env_ids]
-    top = terrain.top[env_ids] - terrain.delta_h[env_ids]
+    top = _loco_top(terrain, env_ids)
     poses = terrain.poses(env_ids, env.scene.env_origins)
     loco_platforms(poses, origins, loco, platform, top, box_geometry()[1])
     env.scene["platforms"].write_object_pose_to_sim(poses, env_ids=env_ids)
@@ -100,6 +105,8 @@ def reset_height(env, env_ids, xy_noise, joint_noise):
     standing = robot.data.default_root_state[env_ids].clone()
     standing[:, :3] += origins
     standing[:, 2] += platform * top
+    if loco_xy is not None:  # Stratified starting positions in the standalone scan diagnostic only.
+        standing[:, :2] += loco_xy
     if xy_noise:
         half_yaw = torch.empty_like(top).uniform_(-math.pi / 2, math.pi / 2)
         standing[:, 3], standing[:, 6] = half_yaw.cos(), half_yaw.sin()
@@ -114,10 +121,30 @@ def reset_height(env, env_ids, xy_noise, joint_noise):
     robot.write_joint_state_to_sim(q, qd, env_ids=env_ids)
 
 
-def teacher_scan(env, sensor_cfg, teacher):
-    # Read the physical sensor directly. Each native group retains its own
-    # clipping, term order and checkpoint normalization.
-    return native_scan(mdp.height_scan(env, sensor_cfg), teacher)
+def teacher_scan(env, sensor_cfg, teacher, offset=0.5, mode=None):
+    """Raw native rays. Only the paired diagnostic overrides the configured mode per call."""
+    if teacher == "loco":
+        mode = env.cfg.fusion_height_scan_mode if mode is None else mode
+        if mode == "support_plane":
+            buffer = _buffer(env)
+            support_z = env.scene.env_origins[:, 2] + torch.where(
+                buffer.platform_loco, _loco_top(buffer.terrain), 0.,
+            )
+            # Preserve torso motion and Isaac Lab's height_scan convention. The
+            # observation manager clones and clips this view, never the shared hits.
+            height = env.scene.sensors[sensor_cfg.name].data.pos_w[:, 2] - support_z - offset
+            return height[:, None].expand(-1, AMP_POLICY_TERMS[0][1])
+        if mode != "real":
+            raise ValueError(f"Unknown fusion_height_scan_mode: {mode!r}")
+    return native_scan(mdp.height_scan(env, sensor_cfg, offset=offset), teacher)
+
+
+def teacher_policy(policy, name):
+    """Keep the native term order and clipping for training and paired probes."""
+    policy.enable_corruption = False
+    policy.height_scan.func = teacher_scan
+    policy.height_scan.params["teacher"] = name
+    return policy
 
 
 def group_id(env):
@@ -261,6 +288,7 @@ class HeightTerminationsCfg:
 class ComposableHeightEnvCfg(MirrorTeacherEnvCfg):
     commands: HeightCommandsCfg = HeightCommandsCfg()
     student_only: bool = False
+    fusion_height_scan_mode: str = "support_plane"  # "real" restores the original forward rays.
 
     def __post_init__(self):
         super().__post_init__()
@@ -302,11 +330,8 @@ class ComposableHeightEnvCfg(MirrorTeacherEnvCfg):
             )
             self.terminations.tracking_lost = TerminationTermCfg(func=tracking_lost, params=tracking)
             obs = self.observations
-            obs.teacher_loco, obs.teacher_mirror = AmpPolicyCfg(), mirror_policy
-            for name, teacher in (("loco", obs.teacher_loco), ("mirror", obs.teacher_mirror)):
-                teacher.enable_corruption = False
-                teacher.height_scan.func = teacher_scan
-                teacher.height_scan.params["teacher"] = name
+            obs.teacher_loco = teacher_policy(AmpPolicyCfg(), "loco")
+            obs.teacher_mirror = teacher_policy(mirror_policy, "mirror")
             obs.sample_group = ScalarGroupCfg()
             obs.teacher_route = ScalarGroupCfg(value=ObservationTermCfg(func=route_id))
             obs.teacher_valid_mask = ScalarGroupCfg(value=ObservationTermCfg(func=valid_mask, params=tracking))

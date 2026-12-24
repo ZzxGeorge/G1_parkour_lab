@@ -108,6 +108,27 @@ class HeightEnvironmentTests(unittest.TestCase):
         self.assertTrue((boxes[buf.loco, 1:, 2] < origins[buf.loco, 2:3]).all())
         self.assertEqual(task.route_id(env).flatten().tolist(), (~buf.loco).float().tolist())
 
+        # Compare to the actual collision poses, with nonzero origins and randomized skill heights.
+        env.cfg = task.ComposableHeightEnvCfg()
+        scanner = NS(name="height_scanner")
+        sensor = NS(pos_w=spawns[:, :3].clone(), ray_hits_w=torch.randn(n, 527, 3))
+        scene.sensors = {scanner.name: NS(data=sensor)}
+        saved = sensor.ray_hits_w.clone()
+        task.mdp.height_scan = lambda env, cfg, offset: sensor.pos_w[:, 2:3] - sensor.ray_hits_w[..., 2] - offset
+        plane = task.teacher_scan(env, scanner, "loco")
+        self.assertEqual(plane.shape, (n, 272))
+        z = boxes[buf.loco, 0, 2] + box_geometry()[1] / 2
+        expected = sensor.pos_w[buf.loco, 2] - z - .5
+        torch.testing.assert_close(plane[buf.loco], expected[:, None].expand(-1, 272))
+        sensor.pos_w[:, 2] += .08
+        raised = task.teacher_scan(env, scanner, "loco", offset=.4)
+        torch.testing.assert_close(raised, plane + .18)
+        raw = task.mdp.height_scan(env, scanner, .5)
+        torch.testing.assert_close(task.teacher_scan(env, scanner, "mirror"), native_scan(raw, "mirror"))
+        env.cfg.fusion_height_scan_mode = "real"
+        torch.testing.assert_close(task.teacher_scan(env, scanner, "loco"), native_scan(raw, "loco"))
+        torch.testing.assert_close(sensor.ray_hits_w, saved)
+
         # Expired references never block locomotion. Bad tracking excludes skill labels.
         ref._timestamp[0:2] = 30.
         task.instinct_mdp.pos_far_from_ref = lambda *a, **kw: ids == 3
@@ -147,6 +168,10 @@ class HeightEnvironmentTests(unittest.TestCase):
         task.reset_height(env, ids[:1], 0., 0.)
         boxes = scene["platforms"].write_object_pose_to_sim.call_args.args[0]
         self.assertTrue((boxes[0, :, 2] < origins[0, 2]).all())
+        env.cfg.fusion_height_scan_mode = "support_plane"
+        scene.sensors[scanner.name] = NS(data=sensor)
+        sensor.pos_w[0, 2] = origins[0, 2] + .87
+        torch.testing.assert_close(task.teacher_scan(env, scanner, "loco")[0], torch.full((272,), .37))
         torch.testing.assert_close(buf.start_index, starts)
         self.assertEqual(buf._reset_count.tolist(), [4] * 4)
 

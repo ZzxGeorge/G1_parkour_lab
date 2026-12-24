@@ -35,6 +35,8 @@ parser.add_argument("--stage2_climb58_checkpoint", help="Override the 995D stude
 parser.add_argument("--stage2_check", action="store_true", help="Probe the 995D student and teachers before training.")
 parser.add_argument("--adaptive_rsi_enabled", type=str.lower, choices=("true", "false"),
                     help="Enable or disable adaptive skill resets for 995D DAgger, including on resume.")
+parser.add_argument("--fusion_height_scan_mode", choices=("support_plane", "real"),
+                    help="995D DAgger only. Fusion teacher sees a level support plane (default) or physical rays.")
 parser.add_argument("--fusion_step_tune", action="store_true",
                     help="Enable turn and sidestep rewards for G1 Fusion training (repeat on resume).")
 parser.add_argument("--fusion_spin_weight", type=float, choices=(-.12, -.08),
@@ -78,7 +80,7 @@ stage2_train_tasks = {
     "Instinct-Unified-Height-Dagger-Hist5-G1-v0",
 }
 if (args_cli.stage2_check or args_cli.stage2_loco_checkpoint or args_cli.stage2_climb58_checkpoint
-        or args_cli.adaptive_rsi_enabled is not None) and (
+        or args_cli.adaptive_rsi_enabled is not None or args_cli.fusion_height_scan_mode is not None) and (
     args_cli.task != "Instinct-Composable-Height-DAgger-995D-G1-v0"
 ):
     parser.error("The 995D teacher, sampling and smoke options require the Composable height DAgger task.")
@@ -170,6 +172,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         if args_cli.adaptive_rsi_enabled is not None:
             sampling.adaptive_rsi_enabled = args_cli.adaptive_rsi_enabled == "true"
         env_cfg.run_name += "_AdaptiveRSI" if sampling.adaptive_rsi_enabled else "_UniformRSI"
+        if args_cli.fusion_height_scan_mode is not None:
+            env_cfg.fusion_height_scan_mode = args_cli.fusion_height_scan_mode
+        env_cfg.run_name += f"_{env_cfg.fusion_height_scan_mode}"
         teachers = {entry["name"]: entry for entry in agent_cfg.algorithm.teachers}
         for key, override in (("loco", args_cli.stage2_loco_checkpoint), ("mirror", args_cli.stage2_climb58_checkpoint)):
             path = os.path.abspath(os.path.expanduser(override or teachers[key]["checkpoint"]))

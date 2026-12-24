@@ -6,10 +6,24 @@
 
 - `composable_height_cfg.py` 复用 Rev10、Mirror 的真实平台、修正参考与 50 Hz 参考时钟。两位教师共用默认关节姿态、固定原版 PD 和 1.0 动作缩放。保留旧 623 维及 3115 维任务。
 - `height_stage2.py` 统一定义观测顺序。学生输入为当前扫描 527、当前指令 3、重力投影 15、机体角速度 15、相对关节位置 145、关节速度 145、实发动作 145，共 995 维。后五项逐项按时间从旧到新堆叠。Isaac Lab 在复位时用初值填满历史，动作清零。换令不清空历史。
-- 三个网格使用相同的 torso 朝向和 0.1 m 分辨率。每步共用一次 31 × 17 射线检测，再从未裁剪的原始传感器读数分别取 Fusion 的前向 16 × 17、Mirror 的中央 31 × 9。教师各自使用原生 368、448 维观测、冻结的归一化器和确定性 Actor。训练从 Mirror 权重恢复骨盆坐标系与速度约定，无需 AMP 判别器和 AMP 动作库。
+- 学生始终读取真实的 torso 31 × 17 网格，间距 0.1 m。Mirror 始终从同一传感器读取中央 31 × 9 的真实扫描。Fusion 默认将支撑面延伸到整个前向 16 × 17 网格，可切回真实扫描。两位教师保留原生 368、448 维观测、冻结的归一化器和确定性 Actor。训练从 Mirror 权重恢复骨盆坐标系与速度约定，无需 AMP 判别器和 AMP 动作库。
 - 固定 50% 行走，其余四组各 12.5%。行走按 Fusion 分布换令，最长 10 秒。默认每次行走复位有 20% 概率从 3 × 3 m 平台中央开始，骨盆距边缘 0.55 m 时结束。上下台固定 late 地形及原短箱比例，每组交替使用完整起点和 RSI，每段锁定直行速度 0.4–1.2 m/s。
 - `composable_dagger.py` 沿用原有教师适配和采样流程。学生使用独立归一化器、ELU、隐藏层 [256, 128, 128]，输出 29 维。按组计算有效动作 MSE 后加权，空组退出权重归一化，整批无效则跳过更新。接管概率随累计训练轮数从 1 线性降到 0，第 2000 轮后继续查询教师标签。
 - `Distill/` 下记录含接管的五组训练指标。技能的 `full` 与 `rsi` 分开统计，结合 `episodes` 读取。纯学生评测关闭接管、RSI、观测归一化更新和跟踪误差终止。按首次发起的全部回合计算物理成功率，先导脚单列。下台沿用 Mirror 的近期稳定双支撑与末帧有效支撑判据。
+
+## Fusion 支撑面与动作差异诊断
+
+`ComposableHeightEnvCfg.fusion_height_scan_mode` 默认为 `support_plane`。平地的支撑面高度为 `env_origin_z`，独立行走平台的顶面为 `env_origin_z + terrain.top - terrain.delta_h`，与复位放置的 3 × 3 m 碰撞箱一致。每步用真实 `torso_link` 传感器高度计算 `z_sensor - z_support - 0.5`，扩展为 272 维，再沿用原生 [−1, 1] 裁剪和归一化。`real` 则读取前向真实射线。两种模式都保留其余 96 维，训练时只推理所选分支。模式写入运行名和 `params/env.yaml`，续训沿用本次传入的配置，复现实验时应显式指定相同模式。
+
+仅诊断脚本同时计算两组动作。它使用 Stage 2 行走回放环境和训练配置中的 Fusion 权重，支持 `--checkpoint` 或 `STAGE2_LOCO_CHECKPOINT` 覆盖，无需学生或 Mirror 权重。
+
+```bash
+python scripts/composable_parkour/diagnose_fusion_scan.py --headless --num_envs 160 --steps 250
+```
+
+默认 160 个环境按 8 种固定指令、平地和 4 个平台起始距离、4 个边缘方向交叉安排。平台起始距离为 1.35、1.05、0.75、0.575 m，让站立和转向也能覆盖近边缘状态。每步以骨盆到最近边缘的实际距离分组，区间为 [1.2, 1.5]、[0.9, 1.2)、[0.6, 0.9)、[0.55, 0.6) m，平地独立统计。这是分层诊断样本，不能据此推算训练时的平台出现频率。
+
+同一物理状态下，仅替换教师输入的前 272 维。两次推理共用同一冻结的 Actor 和归一化器，只下发 `support_plane` 动作。报告写入 `logs/composable_parkour/fusion_scan/<时间戳>.json`，也可用 `--output` 指定新文件。`bins` 中每个环境每个控制步计一个样本。各组提供总数、指令计数、逐样本动作 RMS、平均绝对差、最大单关节绝对差、逐关节绝对差和变化射线比例的均值、P95、最大值。`overall_rms` 对整组所有样本和关节共同求均方根。射线在裁剪后、归一化前比较，绝对差超过 10⁻⁵ m 计为变化。
 
 ## Adaptive RSI 与监督窗口
 
@@ -45,9 +59,9 @@ conda activate isaaclab
 # 64 环境、2 轮，独立临时目录，随后仅加载学生进行物理扫描检查和分组评测
 bash scripts/composable_parkour/smoke_height_995.sh
 
-# 正式训练。每轮 24 步，每 500 轮保存一次
+# 正式训练。每轮 24 步，每 500 轮保存一次。真实扫描消融将 support_plane 换成 real
 bash train.sh --task Instinct-Composable-Height-DAgger-995D-G1-v0 \
-  --headless --num_envs 4096 --max_iterations 3000
+  --headless --num_envs 4096 --max_iterations 3000 --fusion_height_scan_mode support_plane
 ```
 
 从零训练或续训均可加 `--adaptive_rsi_enabled true` 或 `--adaptive_rsi_enabled false`。旧权重沿用累计轮数，缺失的统计从零开始。新权重恢复 EMA、分桶计数、动作误差及课程进度，开关取本次配置。两个消融实验应使用同一份起点和相同的评测种子。
@@ -87,6 +101,8 @@ python scripts/composable_parkour/evaluate_height_995.py --checkpoint "$STUDENT"
 评测 JSON 默认写入 `logs/composable_parkour/height_995_eval/`。行走支持 `stand`、`forward`、`backward`、`side_left`、`side_right`、`pivot_left`、`pivot_right`、`mixed`，回放另支持 `random`。
 
 ## 验证范围
+
+Fusion 支撑面变更后通过 14 项 Stage 2 CPU 测试。使用真实 Climb58 缓存及模拟传感器核对复位箱体高度、原点偏移、躯干高度变化和真实扫描隔离，使用临时教师权重验证成对推理、动作下发、距离分桶与统计。正式 Fusion 权重的差异数值需在云端运行诊断获得。
 
 Adaptive RSI 变更后共通过 19 项 CPU 测试，覆盖真实缓存映射、失败前的准备窗口、归因、EMA、采样课程、物理完成、日志与原有 Stage 2 和 Mirror 回归。另用合成环境和临时权重将计数设在 999 轮，跑一次真实 Runner 更新生成同一份 `model_1000.pt`，开关两种配置各续训一轮至 1001，验证了旧权重兼容性与纯学生加载。没有启动正式训练。
 
