@@ -31,6 +31,7 @@ class JointTransitionState(TransitionState):
         self.amp_progress = torch.zeros_like(self.vx)
         self.on_top = torch.zeros_like(self.up)
         self.mixed = torch.zeros_like(self.up)
+        self.nonwalk = torch.zeros_like(self.up)
         self.erem = None
         self.walk = None  # Bound after Isaac's command and action managers are initialized.
 
@@ -43,6 +44,7 @@ class JointTransitionState(TransitionState):
         self.generation[ids] += 1
         self.entry_tick[ids] = 0
         self.mixed[ids] = False
+        self.nonwalk[ids] = False
         self.g[ids] = 1.
         self.amp_gate[ids] = 1.
         self.amp_progress[ids] = 1.
@@ -68,20 +70,38 @@ class JointTransitionState(TransitionState):
         gate = torch.where(preparing, prep, 1.)
         gate.masked_fill_(self.phase == CORE, 0.)
         gate = torch.where(self.recovered, (self.post_ticks / self.ramp).clamp_max(1.), gate)
-        nonwalk = self.mixed | ~s.unloaded | s.hand_top.any(1) | s.knee_top.any(1)
-        self.g.copy_(gate.masked_fill(nonwalk, 0.))
+        # unloaded includes knees and wrists on the ground, where *_top is always false.
+        self.nonwalk.copy_(self.mixed | ~s.unloaded | s.hand_top.any(1) | s.knee_top.any(1))
+        # LOCO has no climbing exemption. Keep the Fusion physical terms active
+        # even when the same state is ineligible for tracking, AMP and walking BC.
+        self.g.copy_(torch.where(self.loco, 1., gate.masked_fill(self.nonwalk, 0.)))
 
         # D learns from imperfect gait too. Actual progress scales positive reward
         # only, never the decision to keep a negative example.
         early = self.recovered & (self.post_ticks < self.early_ticks)
-        self.amp_gate.copy_(self.g.masked_fill(early | self.done, 0.))
+        self.amp_gate.copy_(gate.masked_fill(self.nonwalk | early | self.done, 0.))
         initial_wait = (command[:, 0] == 0.) & ~self.entered
         self.amp_progress.copy_(torch.where(self.loco | initial_wait | self.recovered, 1., forward))
+
+    def _reward(self, s, command, error_xy, error_yaw, match, touch, cross, arrival, recover,
+                completed, failed, regularizers):
+        # Filter only the reward pulses. The v1 physical flags, EREM and metrics
+        # still see the actual first crossing and first loaded foot independently.
+        controlled = self.down & self.controlled & ~self.jumped
+        exit_now = cross & controlled
+        # Whichever event comes second completes the pair. Both pulses are
+        # one-shot, so a simultaneous crossing and landing also pays just once.
+        land_now = controlled & self.reached & (arrival | cross)
+        super()._reward(s, command, error_xy, error_yaw, match, touch, exit_now,
+                        (arrival & self.up) | land_now, recover, completed, failed, regularizers)
 
     def _finish_reward(self, terms, s, command, error_xy, error_yaw, forward, completed, failed):
         # Called once after v1 has advanced its physical flags and before auto-reset.
         self._gate(s, command, forward)
-        fusion, signals = self.walk(self.support_z, self.tick == 1, self.amp_progress)
+        invalid_loco = self.loco & self.nonwalk
+        # JointWalk applies progress only to planar and yaw velocity tracking.
+        tracking = self.amp_progress.masked_fill(invalid_loco, 0.)
+        fusion, signals = self.walk(self.support_z, self.tick == 1, tracking)
         self.gait.record(self.loco & (self.loco_type != EDGE), command, error_xy, error_yaw, signals,
                          self.done, s.body_force >= self.cfg.body_contact_n)
         if self.fusion_rewards:
@@ -91,6 +111,10 @@ class JointTransitionState(TransitionState):
             for key in CONTROL:
                 terms[key] = (1. - self.g) * terms[key]
             terms["fusion_control"] = torch.where(self.g > 0., self.dt * .70 * self.g * fusion, 0.)
+        else:
+            # The v1-control ablation must not pay for tracking while kneeling either.
+            terms["velocity"].masked_fill_(invalid_loco, 0.)
+            terms["yaw"].masked_fill_(invalid_loco, 0.)
         if self.erem is not None:
             terms["erem"] = self.erem.step(s, self.robot_data.joint_pos, s.knees, s.wrists, command,
                                            self.buffer.terrain.delta_h, completed, failed)
@@ -106,7 +130,7 @@ class JointTransitionState(TransitionState):
         # After ascent the entrance is at x=0. Use the same four-sided
         # interior margin as ordinary platform walking before enabling BC.
         follow = (self.phase == FOLLOW) & (self.down | ((x > .55) & (x < 2.45) & (y.abs() < .95)))
-        reliable = (s.gravity[:, 2] < -.85) & s.unloaded & ~self.mixed & ~self.done & (self.g > 0.)
+        reliable = (s.gravity[:, 2] < -.85) & ~self.nonwalk & ~self.done
         self.keep[:, 0] = ((ordinary | approaching | follow) & reliable).float()
         self.keep[:, 1].masked_fill_(self.mixed | self.done, 0.)
 

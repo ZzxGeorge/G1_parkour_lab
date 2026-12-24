@@ -52,7 +52,106 @@ def joint_trial(fusion=True):
     return a
 
 
+def descent_trial(joint=True):
+    a = Trial([DOWN])
+    if joint:
+        cfg = settings(erem=EremCfg(enabled=False))
+        buf = NS(sample_group=a.task.group, terrain=NS(top=a.top))
+        a.task = JointTransitionState(buf, cfg, .02, a.task.limits, a.z, None, environment_options(cfg))
+        a.task.walk = rates
+        a.task.reset(a.ids, a.start, a.s.root, a.yaw)
+    a.s.root[:, 0] = -.45
+    a.s.top_load[:, 1] = 200.
+    a.s.feet[:, 0, 0] = .1
+    a.s.velocity[:, 0] = 1.65
+    a.step()  # establish real upper support before any exit
+    a.task.metrics()
+    return a
+
+
+def descent_rewards(trial):
+    trial.step()
+    stats = trial.task.metrics()
+    return tuple(float(stats["Transition/reward/" + key]) for key in ("exit", "land"))
+
+
 class JointStageTests(unittest.TestCase):
+    @torch.inference_mode()
+    def test_loco_nonwalking_keeps_penalties_without_tracking_or_amp(self):
+        a = joint_trial()
+        t, s = a.task, a.s
+
+        def walk(z, first, progress):
+            # Positive velocity tracking plus an independent physical cost.
+            return 2. * progress - .5, rates(z, first, progress)[1]
+
+        t.walk = walk
+        s.unloaded[0] = False  # flat ground has no hand_top or knee_top
+        s.hand_top[1, 0] = True
+        s.knee_top[2, 1] = True
+        a.step()
+        torch.testing.assert_close(t.reward[:3], torch.full((3,), -.5 * .7 * .02))
+        self.assertFalse(t.amp_gate[:3].any() or t.keep[:3].any())
+        s.unloaded.fill_(True)
+        s.hand_top.zero_()
+        s.knee_top.zero_()
+        s.ground_load[0, 0] = s.top_load[1, 0] = 0.  # ordinary single support
+        cmd = t.skill_command()
+        cmd[:3] = torch.tensor([[0., .4, 0.], [0., 0., 1.], [-.4, 0., 0.]])
+        t.advance(s, a.top, a.yaw, cmd, cmd, a.z, ~t.loco, (a.z, a.z, a.z))
+        torch.testing.assert_close(t.reward[:3], torch.full((3,), 1.5 * .7 * .02))
+        self.assertEqual(t.amp_gate[:3].tolist(), [1., 1., 1.])
+        self.assertEqual(t.keep[:3, 0].tolist(), [1., 1., 0.])
+        off = joint_trial(False)
+        off.s.unloaded[0] = False
+        off.step()
+        self.assertEqual(off.task.reward[0], 0.)
+
+    @torch.inference_mode()
+    def test_controlled_descent_pays_once_in_either_order(self):
+        for order in ("cross", "land", "both"):
+            with self.subTest(order=order):
+                a = descent_trial()
+                if order == "cross":
+                    a.s.root[:, 0] = .1
+                    self.assertEqual(descent_rewards(a), (.25, 0.))
+                    a.s.ground_load[:, 0] = 150.
+                    self.assertEqual(descent_rewards(a), (0., .75))
+                else:
+                    a.s.ground_load[:, 0] = 150.
+                    if order == "land":
+                        self.assertEqual(descent_rewards(a), (0., 0.))
+                        self.assertTrue(a.task.reached.item())
+                        a.s.ground_load.zero_()  # the first landing remains latched
+                    a.s.root[:, 0] = .1
+                    self.assertEqual(descent_rewards(a), (.25, .75))
+                a.s.ground_load[:, 0] = 150.
+                self.assertEqual(descent_rewards(a), (0., 0.))
+
+    @torch.inference_mode()
+    def test_uncontrolled_descent_and_v1_control(self):
+        for case in ("overspeed", "unsupported", "long_flight", "v1"):
+            with self.subTest(case=case):
+                a = descent_trial(joint=case != "v1")
+                if case == "unsupported":
+                    a.s.top_load.zero_()
+                elif case == "long_flight":
+                    a.s.toe_x[:, 0] = .1
+                    a.step()  # valid swing while the other foot is still supporting
+                    a.s.top_load.zero_()
+                    for _ in range(18):
+                        a.step()
+                    self.assertTrue(a.task.jumped.item())
+                    a.task.metrics()
+                else:
+                    a.s.velocity[:, 0] = 1.66
+                a.s.root[:, 0] = .1
+                self.assertEqual(descent_rewards(a), (.25 if case == "v1" else 0., 0.))
+                a.s.velocity.zero_()
+                a.s.ground_load[:, 0] = 150.
+                self.assertEqual(descent_rewards(a), (0., .75 if case == "v1" else 0.))
+                self.assertTrue(a.task.crossed.item() and a.task.reached.item())
+
     @torch.inference_mode()
     def test_gates_mixing_support_and_release(self):
         a = joint_trial()

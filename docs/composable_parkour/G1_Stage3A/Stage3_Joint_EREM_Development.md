@@ -51,7 +51,7 @@ bash train.sh --task "$TASK" --headless --num_envs 2048 \
 | `env.erem.track_rate=0.0` | 0.30 | 保留匹配与时钟诊断，跟踪回报为零 |
 | `env.entry_match_enabled=false` | true | 仅去掉旧 PREPARE 匹配增益 |
 | `agent.algorithm.loco_amp_enabled=false` | true | 关闭风格项及 D 更新，跳过动作库 |
-| `env.fusion_loco_rewards_enabled=false` | true | 环境基础回报退回 v1，EREM 与 AMP 独立 |
+| `env.fusion_loco_rewards_enabled=false` | true | 使用 v1 连续控制项，保留 Joint 的异常承重跟速限制和受控下台奖励判定，EREM 与 AMP 独立 |
 | `agent.algorithm.walk_teacher=stage2` 或 `'agent.algorithm.walk_teacher="off"'` | fusion | 换成冻结学生或关闭行走动作监督 |
 | `agent.algorithm.walk_bc_coef=0.0` | 1.0 | 仅关闭行走动作损失 |
 | `agent.algorithm.skill_keep_coef=0.0` | 0.25 | 仅关闭可信 REF 动作损失 |
@@ -78,11 +78,12 @@ python scripts/sim2sim/play_height_995.py --checkpoint "$MODEL" --spawn platform
 - 迁移 Stage 2 Actor 和冻结的 policy RMS，另存冻结学生。重建 Critic、优化器和标准差。前 300 轮以 1e−4 只优化 Critic，按 std 0.10 正常采样，按完整回报估值。Actor、std、D 和 D 的 RMS 保持冻结，课程窗口暂停。第 301 轮起联合训练。PPO 固定 3e−5，24 步，3 epochs × 4 minibatches，clip 0.15，γ 0.99，λ 0.95，熵系数 0.0005，std 下限 0.03。
 - 每 20 个环境交错分配 LOCO / UP / DOWN 各 7 / 6 / 7。LOCO 内部平地、台面内部、临边保持 50/25/25。上下台 NATURAL / NEAR / REF 依次为 50/25/25、70/15/15、85/5/10。各方向独立按 256 个自然完整回合的 40% 和 65% 成功率晋级。GAE 后以 `returns - values` 在三个组各自的时间和环境维上做总体标准化，零方差组置零，不改 returns。
 - 动作前按同一状态生成两个互斥标签。Fusion 使用 272 维 `clip(torso_z - z_support - 0.5, -1, 1)` 和 96 维当前指令及最新本体与实发动作。Stage 2 使用原 995 维观测。各自 RMS 各用一次，确定性均值供标，无梯度，不接管。损失为 `L_PPO + 1.0 L_walk + 0.25 L_ref`，先在 29 维上平均平方误差，各列分别除以有效样本数，空列为零。原合并动作损失不再叠加。
-- 动作后在自动复位前只调用一次阶段推进，使用同一组几何和受力计算 EREM、行走率和物理事件。支撑面用世界原点高度加实际所处层的高度，按真实足部承重切换，腾空时保留上一层。跨层混合或手膝承重时关闭行走信号。AMP、EREM 和学生各自维护历史，常规换令和 rollout 分界不清历史。
+- 动作后在自动复位前只调用一次阶段推进，使用同一组几何和受力计算 EREM、行走率和物理事件。支撑面用世界原点高度加实际所处层的高度，按真实足部承重切换，腾空时保留上一层。UP、DOWN 在跨层混合或手膝承重时继续豁免 Fusion 行走项。AMP、EREM 和学生各自维护历史，常规换令和 rollout 分界不清历史。
 
 | 阶段 | 行走强度 g 与风格 | 动作监督 | 运动跟踪 |
 |---|---|---|---|
-| LOCO、正常接近 | 1，技能接近的正收益受有效前进限制 | 可靠普通行走用 Fusion，临边调整关闭 | 关闭 |
+| LOCO 正常步行、技能正常接近 | 1，技能接近的正收益受有效前进限制 | 可靠普通行走用 Fusion，临边调整关闭 | 关闭 |
+| LOCO 异常手膝承重或跨层混合支撑 | 物理项 g 保持 1，平移及偏航跟踪收益为 0，AMP 断窗 | 关闭 | 关闭 |
 | PREPARE | 上台 1.10 m、下台 0.85 m 入区，距离比与 0.4 s 线性衰减取历史最小值 | 关闭 | 仅已锁定且满足晚期事件时弱跟踪 |
 | CORE | 0 | 仅原可信 REF 使用冻结学生 | 锁定后正常跟踪，首足到达后按条件渐退 |
 | RECOVER、FOLLOW | 恢复起 0.4 s 渐增，前 0.2 s 断 AMP 窗 | 恢复正常行走后再启用 Fusion，上台避开四周 0.55 m 边缘区 | 真实恢复当拍归零 |
@@ -99,7 +100,11 @@ r_style      = 0.30 × dt × 4 × g_amp × max(0, 1 - 0.25 (D - 1)²)
 r_final      = r_task_joint + r_style
 ```
 
-`dt = 0.02 s`。环境端以 `r_task_joint / dt` 交给 RewardManager，算法端仅加一次风格项，然后执行一次超时 bootstrap。行为克隆只参与优化损失。关闭 Fusion 行走奖励时 `r_base` 直接取 v1 回报。
+`dt = 0.02 s`。环境端以 `r_task_joint / dt` 交给 RewardManager，算法端仅加一次风格项，然后执行一次超时 bootstrap。行为克隆只参与优化损失。
+
+**纯 LOCO 的门控。** 平地、台面内部和临边三组均保留 Fusion 物理项。手膝承重用 `~s.unloaded` 和腕、膝台面接触共同识别，平地无需台面接触标志。异常时单独关闭平移及偏航跟踪收益、AMP 和行走教师监督，异常接触、躯干与骨盆姿态、足滑、关节越限等惩罚照常结算。单脚支撑及正常摆腿不会单独触发此限制。显式关闭 Fusion 物理项做消融时，异常行的 v1 平移及偏航跟踪收益也为零。
+
+**Joint 下台事件。** 保留 v1 的物理事件及判据，仅过滤送入奖励的单次事件。首次越边要求已见台面支撑、越边时有有效摆脚或台面支撑、法向速度 ≤1.65 m/s，并且尚未超过 0.34 s 腾空上限，满足时发 +0.25。下层足部在出口外真实承重与受控越边两者都发生后，才发 +0.75。先落脚时由 `reached` 记录，越边时补发。两者同拍时合计 +1，后续不再发放。未受控越边后减速也不能补领。若越边后才超出腾空上限，则取消尚未发放的落地奖励。原始 Stage 3A v1 不受影响。
 
 **越障和 v1 控制项。** 保留历史进度增量 +1、原软匹配增量 +1.5、抬升增量 +1.5，首次撑台 +0.5、首足上台 +1、受控越边 +0.25、下层落脚 +0.75、恢复 +3、完整成功 +4、失败 −5，以及准备和核心期 −0.15/s。v1 连续项为线速度 +1、角速度 +0.5、动作变化 −0.01、关节越限 −2、功率 −0.0005。按原有阶段和前进限制结算，核心期保留 v1 正则。联合混合时两条路径均豁免复位首拍的动作变化。
 
@@ -178,7 +183,9 @@ r_final      = r_task_joint + r_style
 | 训练和回放 | `scripts/instinct_rl/train.py` 在建场景前恢复配置，支持目录名含 Hydra 数组的精确路径。`runners/on_policy_runner.py` 加入平衡选模。`scripts/sim2sim/{play_height_995,policy}.py` 接入新目录和格式 |
 | `scripts/tests/` | 新增 `test_joint_{erem,stage3,walk,ppo}.py`，更新 `test_sim2sim_height_995.py` 的菜单回归 |
 
-CPU 共 27 项通过，按独立用例计数。包括联合环境 5、EREM 4、行走奖励 3、联合 PPO 3、原 v1 回归 10、回放菜单与键盘 2。使用实际 Climb58 缓存、Fusion 双动作库、小型合成权重与环境替身。验证了四分支选择、坐标变换、源帧和固定时钟、部分复位、尾界释放、关闭与零权重对照、步态基准、台面足高、四帧断窗、有效样本 MSE、优势标准化、预热切换、判别器更新、保存恢复及训练端与回放端确定性动作一致。配置类 CPU 加载通过。`scripts/check_repo.py` 识别到 42 个任务注册。
+首版 CPU 共 27 项通过，按独立用例计数。包括联合环境 5、EREM 4、行走奖励 3、联合 PPO 3、原 v1 回归 10、回放菜单与键盘 2。使用实际 Climb58 缓存、Fusion 双动作库、小型合成权重与环境替身。验证了四分支选择、坐标变换、源帧和固定时钟、部分复位、尾界释放、关闭与零权重对照、步态基准、台面足高、四帧断窗、有效样本 MSE、优势标准化、预热切换、判别器更新、保存恢复及训练端与回放端确定性动作一致。配置类 CPU 加载通过。`scripts/check_repo.py` 识别到 42 个任务注册。
+
+本次奖励修复新增 3 项 CPU 用例。运行 `test_joint_stage3`、`test_joint_walk`、`test_transition_stage3`、`test_joint_erem` 共 19 项，全部通过。覆盖异常承重保留惩罚、单脚支撑恢复、两种事件顺序和同拍结算、超速、无支撑、超时腾空及 v1 对照。
 
 可在仓库根目录按模块运行新增测试
 
