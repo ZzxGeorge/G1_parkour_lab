@@ -3,6 +3,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+from types import SimpleNamespace as NS
 import unittest
 
 import torch
@@ -18,7 +19,7 @@ class Episodes:
 
     def __init__(self, group):
         self.unwrapped = self
-        self.num_envs = 4 if group == "skills" else len(ev.DIRECTIONS)
+        self.num_envs = {"skills": 4, "loco": len(ev.DIRECTIONS)}.get(group, 1)
         self.group = sample_groups(torch.arange(self.num_envs), group)
 
     def seed(self, seed):
@@ -33,8 +34,10 @@ class Episodes:
         self.tick += 1
         first = (torch.arange(self.num_envs) == 0) & (self.tick == 1)
         error = torch.full((self.num_envs,), float(self.tick))
+        up = (self.group == 1) | (self.group == 2)
         self.stage2_step = dict(
-            group=self.group, start_index=torch.zeros_like(self.group), reason=first.long(),
+            group=self.group, start_index=up.long() * 37, start_source=torch.zeros_like(self.group),
+            start_source_frame=torch.where(up, 44.4, 250.), reason=first.long(),
             completed=~first, correct_side=first, lead=torch.zeros_like(self.group),
             fall=first, boundary=~first, platform_loco=~first,
             error_vx=error, error_vy=2 * error, error_wz=3 * error,
@@ -43,6 +46,22 @@ class Episodes:
 
 
 class StudentEvalTests(unittest.TestCase):
+    def test_start_options_and_single_skill(self):
+        launcher = NS(add_app_launcher_args=lambda parser: parser.add_argument("--headless", action="store_true"))
+        args = ["--checkpoint", __file__]
+        self.assertEqual(ev.parse_args(launcher, args).up_start_frame, 44)
+        play = ev.parse_args(launcher, args + ["--play", "up_mirror", "--up_start_frame", "0"])
+        self.assertEqual(play.up_start_frame, 0)
+        single = ev.parse_args(launcher, args + ["--group", "up_original"])
+        rows = ev.evaluate(Episodes(single.group), lambda obs: obs[:, :29], seed=2027)
+        with redirect_stdout(io.StringIO()):
+            result = ev.score(rows, single.group, 1)
+        self.assertEqual(set(result["overall"]), {"up"})
+        self.assertEqual(result["groups"]["up_original"]["start_index"], 37)
+        self.assertAlmostEqual(result["records"][0]["start_source_frame"], 44.4, places=5)
+        with self.assertRaises(RuntimeError):
+            ev.record(dict(start_source=torch.tensor([1]), start_index=torch.tensor([0])), 0, 0, 1, "random")
+
     def test_first_attempt_physical_completion_and_step_weighted_tracking(self):
         reports = {}
         for group in ("skills", "loco"):

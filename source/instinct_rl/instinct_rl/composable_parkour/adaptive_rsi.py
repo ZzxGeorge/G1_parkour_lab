@@ -8,7 +8,7 @@ step, using only the outgoing episode snapshot for attribution.
 import torch
 
 from .mirror_motion import CONTROL_HZ, GROUPS
-from .rsi_bins import RsiBins
+from .rsi_bins import RsiBins, full_start_indices
 
 
 FULL, UNIFORM, ADAPTIVE = range(3)
@@ -24,6 +24,7 @@ class AdaptiveRsi:
                 and cfg.adaptive_min_visits >= 1 and cfg.adaptive_student_window_s > 0):
             raise ValueError("Invalid Stage 2 failure statistics settings.")
         self.bins = RsiBins(cache, cfg)
+        self.full_starts = full_start_indices(cache, cfg)
         self.lengths = self.bins.bin_counts.tolist()
         self.iteration = 0
         self.ema = torch.zeros_like(self.bins.uniform)
@@ -59,7 +60,9 @@ class AdaptiveRsi:
         adaptive = rsi & self.ready[group] & (draw < self.target_ratio / fraction)
         tick = self.bins.sample(group, adaptive, self.probability)
         source = torch.where(adaptive, ADAPTIVE, torch.where(rsi, UNIFORM, FULL))
-        return torch.where(rsi, tick, 0), source
+        # A Full draw and an RSI draw can land on the same tick. Loco has no skill clock.
+        full = torch.where(ordinal > 0, self.full_starts[group], 0)
+        return torch.where(rsi, tick, full), source
 
     @torch.no_grad()
     def record(self, row, done, valid, teacher_rollin, mse):

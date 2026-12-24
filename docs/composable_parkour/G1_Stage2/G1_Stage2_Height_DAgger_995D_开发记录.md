@@ -36,9 +36,18 @@ python scripts/composable_parkour/diagnose_fusion_scan.py --headless --num_envs 
 | ≥2000 | 50% | 25% | 25% |
 | 关闭 | 50% | 50% | 0% |
 
-1000–2000 轮线性插值。四组独立更新。参考起点仍为原始上台第 0 帧和下台第 250 帧。两个 RSI 来源均通过 `source_frame` 筛选原始帧闭区间 44–235、250–321，对应 50 Hz 缓存索引 37–195、0–59。下台的索引 0 可由多种来源抽到，因此独立记录抽样来源。
+1000–2000 轮线性插值，四组独立更新。`HeightBufferCfg` 的 `up_full_start_frame` 和 `down_full_start_frame` 独立于 RSI 范围。Full 复位从每组 `source_frame` 中取第一个不小于目标源帧的缓存索引，跳过上台开头的等待时间。原动作与镜像使用相同设置。
 
-训练时在首次有效登顶承重或越过选定出口并稳定恢复后结束当前片段。若下台 RSI 从动作中途开始、缺失初始化前的台面承重记录，则要求在指定出口外、横向范围内稳定恢复。完整下台仍须依次完成台面承重、跨边、着地和恢复。纯学生回放和评测始终从完整起点开始，保留原有末帧计分，便于横向比较。
+| 技能 | Full 目标源帧（60 Hz） | Full 实际源帧 | Full 索引（50 Hz） | 两种 RSI 源帧闭区间 | RSI 索引闭区间 |
+|---|---:|---:|---:|---:|---:|
+| 上台原动作、镜像 | 44 | 44.4 | 37 | 44–235 | 37–195 |
+| 下台原动作、镜像 | 250 | 250 | 0 | 250–321 | 0–59 |
+
+初始姿态与速度、参考时钟和剩余时长共用 `start_index`，剩余时长为 `(end_index - start_index) / 50` 秒。上台 Full 和 RSI 均可落在索引 37，下台均可落在索引 0。失败归因和分组训练指标使用自动复位前保存的 `start_source`，其中 0、1、2 分别表示 Full、Uniform RSI、Adaptive RSI。
+
+训练时在首次有效登顶承重或越过选定出口并稳定恢复后结束当前片段。若下台 RSI 从动作中途开始、缺失初始化前的台面承重记录，则要求在指定出口外、横向范围内稳定恢复。完整下台仍须依次完成台面承重、跨边、着地和恢复。
+
+纯学生评测和 Play 关闭 RSI。`--up_start_frame 44` 为默认值，按训练 Full 起点上台，参考时长 3.76 秒。`--up_start_frame 0` 包含起步等待，参考时长 4.50 秒。两者都保留原始第 270 帧结束和末帧物理成功判据。下台保持 250–362 帧，行走不变。
 
 采样参考 [BeyondMimic 的时间分桶与非因果核](https://github.com/HybridRobotics/whole_body_tracking/blob/main/source/whole_body_tracking/whole_body_tracking/tasks/tracking/mdp/commands.py)。本任务按实际访问归一化，每 10 个控制步一桶，覆盖完整窗口，上台 23 桶、下台 10 桶。
 
@@ -61,7 +70,8 @@ bash scripts/composable_parkour/smoke_height_995.sh
 
 # 正式训练。每轮 24 步，每 500 轮保存一次。真实扫描消融将 support_plane 换成 real
 bash train.sh --task Instinct-Composable-Height-DAgger-995D-G1-v0 \
-  --headless --num_envs 4096 --max_iterations 3000 --fusion_height_scan_mode support_plane
+  --headless --num_envs 4096 --max_iterations 3000 \
+  --adaptive_rsi_enabled true --fusion_height_scan_mode support_plane
 ```
 
 从零训练或续训均可加 `--adaptive_rsi_enabled true` 或 `--adaptive_rsi_enabled false`。旧权重沿用累计轮数，缺失的统计从零开始。新权重恢复 EMA、分桶计数、动作误差及课程进度，开关取本次配置。两个消融实验应使用同一份起点和相同的评测种子。
@@ -86,21 +96,27 @@ echo "$STUDENT"
 # 追加 500 轮
 bash train.sh --task Instinct-Composable-Height-DAgger-995D-G1-v0 \
   --headless --num_envs 4096 --resume --load_run "$(basename "$(dirname "$STUDENT")")" \
-  --checkpoint "$(basename "$STUDENT")" --max_iterations 500
+  --checkpoint "$(basename "$STUDENT")" --max_iterations 500 \
+  --adaptive_rsi_enabled true --fusion_height_scan_mode support_plane
 
-# 纯学生回放，使用图形会话。技能还可选 up_mirror、down_original、down_mirror
-python scripts/composable_parkour/evaluate_height_995.py --checkpoint "$STUDENT" --play up_original
-python scripts/composable_parkour/evaluate_height_995.py --checkpoint "$STUDENT" \
-  --play loco --direction side_right --loco-surface flat
+EVAL=scripts/composable_parkour/evaluate_height_995.py
+# 同一权重、同一种子，两次综合评测均覆盖 4 个技能和 8 个行走方向，各 128 回合
+python "$EVAL" --checkpoint "$STUDENT" --headless --seed 2027 --episodes 128 --up_start_frame 44
+python "$EVAL" --checkpoint "$STUDENT" --headless --seed 2027 --episodes 128 --up_start_frame 0
 
-# 4 个技能和 8 个行走方向各 128 回合。可加 --group skills 或 --group loco
-python scripts/composable_parkour/evaluate_height_995.py --checkpoint "$STUDENT" \
-  --headless --seed 2027 --episodes 128
+# 图形会话中任选一条回放。上台可将 44 换成 0
+python "$EVAL" --checkpoint "$STUDENT" --play up_original --up_start_frame 44
+python "$EVAL" --checkpoint "$STUDENT" --play up_mirror --up_start_frame 44
+python "$EVAL" --checkpoint "$STUDENT" --play down_original
+python "$EVAL" --checkpoint "$STUDENT" --play down_mirror
+python "$EVAL" --checkpoint "$STUDENT" --play loco --direction side_right --loco-surface flat
 ```
 
-评测 JSON 默认写入 `logs/composable_parkour/height_995_eval/`。行走支持 `stand`、`forward`、`backward`、`side_left`、`side_right`、`pivot_left`、`pivot_right`、`mixed`，回放另支持 `random`。
+评测 JSON 默认写入 `logs/composable_parkour/height_995_eval/`。顶层 `up_start_frame` 保存请求值，各技能汇总和逐回合记录中的 `start_source_frame`、`start_index` 保存实际源帧与缓存索引。可用 `--group skills`、`--group loco` 或单技能名（如 `--group up_mirror`）限定评测范围。行走支持 `stand`、`forward`、`backward`、`side_left`、`side_right`、`pivot_left`、`pivot_right`、`mixed`，回放另支持 `random`。
 
 ## 验证范围
+
+Full 起点变更后通过 14 项 CPU 测试。用真实 Climb58 缓存核对了两种上台起点的姿态、参考时间、剩余时长和原始结束帧，并检查四组训练采样、同索引不同来源的失败归因、单技能与综合评测记录、学生续训加载。未启动 GPU 仿真或正式训练。
 
 Fusion 支撑面变更后通过 14 项 Stage 2 CPU 测试。使用真实 Climb58 缓存及模拟传感器核对复位箱体高度、原点偏移、躯干高度变化和真实扫描隔离，使用临时教师权重验证成对推理、动作下发、距离分桶与统计。正式 Fusion 权重的差异数值需在云端运行诊断获得。
 

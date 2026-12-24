@@ -12,12 +12,13 @@ from isaaclab.utils import configclass
 
 import instinctlab.envs.mdp as instinct_mdp
 from instinct_rl.amp_features import AMP_POLICY_TERMS, G1_JOINT_ORDER
-from instinct_rl.composable_parkour.adaptive_rsi import AdaptiveRsi
+from instinct_rl.composable_parkour.adaptive_rsi import FULL, AdaptiveRsi
 from instinct_rl.composable_parkour.height_stage2 import (
     STUDENT_DIM, STUDENT_SCHEMA, STUDENT_TERMS, end_reason, loco_platforms, native_scan, sample_groups,
     supervision_end,
 )
 from instinct_rl.composable_parkour.mirror_terrain import box_geometry
+from instinct_rl.composable_parkour.rsi_bins import full_start_indices
 from instinctlab.envs import InstinctRlEnv
 from instinctlab.managers import DummyRewardCfg
 from instinctlab.tasks.locomotion.config.g1.omni_loco_amp_env_cfg import AmpPolicyCfg, AmpTerminationsCfg
@@ -39,8 +40,11 @@ class HeightBuffer(MirrorBuffer):
         super().set_env_ids_assignments(env_ids)
         # Loco resets must not advance the up-original RSI counter.
         self._membership[self.loco] = False
-        self.start_source = torch.zeros_like(self.group)
+        self.start_source = torch.full_like(self.group, FULL)
         self.sampler = AdaptiveRsi(self.cache, self.cfg, len(self.group)) if self.cfg.rsi else None
+        if not self.cfg.rsi:
+            starts = full_start_indices(self.cache, self.cfg)
+            self._eval_starts = torch.where(self.loco, 0, starts[self.group])
 
     def _sample_starts(self, ids):
         member = self._membership[ids]
@@ -51,6 +55,10 @@ class HeightBuffer(MirrorBuffer):
     def reset(self, env_ids, symmetric_augmentation_mask_buffer):
         super().reset(env_ids, symmetric_augmentation_mask_buffer)
         ids = self.env_ids_to_assigned_ids(env_ids)
+        if not self.cfg.rsi:
+            # Mirror's no-RSI reset selects tick zero. Stage 2 uses its own Full
+            # starts for the initial state, elapsed-time lookup and remaining duration.
+            self.start_index[ids] = self._eval_starts[ids]
         probability = {"mixed": self.cfg.platform_fraction, "flat": 0., "platform": 1.}[self.cfg.loco_surface]
         self.platform_loco[ids] = self.loco[ids] & (torch.rand(len(ids), device=self.device) < probability)
 
@@ -63,7 +71,9 @@ class HeightBufferCfg(MirrorBufferCfg):
     loco_surface: str = "mixed"
     platform_fraction: float = .2  # per new locomotion episode
     edge_margin: float = .55
-    # Source-frame bounds apply only to interior draws. Full starts use tick zero.
+    # All frame settings use the original 60 Hz NPZ, before resampling and padding.
+    up_full_start_frame: int = 44
+    down_full_start_frame: int = 250
     up_rsi_frames: tuple[int, int] = (44, 235)
     down_rsi_frames: tuple[int, int] = (250, 321)
     adaptive_rsi_enabled: bool = True
@@ -250,8 +260,10 @@ class HeightSegmentEnd(SegmentEnd):
         if not env.cfg.student_only:
             relative = data.root_link_pos_w - env.scene.env_origins - buffer.edge_origin
             lateral = (relative * buffer.edge_basis[:, :, 1]).sum(1) + terrain.offset
+            # A descent RSI draw at source frame 250 still has the full support sequence.
+            interior_rsi = (buffer.start_source != FULL) & (buffer.start_index > 0)
             reason, score["completed"], score["physical_failure"] = supervision_end(
-                buffer.sample_group, buffer.start_index, score, reason,
+                buffer.sample_group, interior_rsi, score, reason,
                 lateral.abs() <= terrain.span * .5, illegal,
             )
             # Attribute a tracking termination to physical collapse only with
@@ -259,15 +271,16 @@ class HeightSegmentEnd(SegmentEnd):
             height = data.root_link_pos_w[:, 2] - env.scene.env_origins[:, 2]
             inverted = (height < buffer.cfg.adaptive_collapse_height_m) & (data.projected_gravity_b[:, 2] > 0.)
             score["physical_failure"] |= (reason == 2) & (inverted | (index >= buffer.end_index))
-            # Capture the outgoing reference before the scene resamples it.
-            # The first legal down RSI tick can coincide with the full start.
             score.update(cache_index=index, source_frame=buffer.cache.source_frame[buffer.group, index],
-                         start_source=buffer.start_source.clone(), episode_step=env.episode_length_buf.clone(),
+                         episode_step=env.episode_length_buf.clone(),
                          tracking_lost=lost & ~illegal)
+        else:
+            score["start_source_frame"] = buffer.cache.source_frame[buffer.group, buffer.start_index]
         velocity = torch.cat((data.root_lin_vel_b[:, :2], data.root_ang_vel_b[:, 2:3]), dim=1)
         vx, vy, wz = (velocity - env.command_manager.get_command("base_velocity")).abs().unbind(1)
         score.update(
-            group=buffer.sample_group, start_index=buffer.start_index.clone(), reason=reason,
+            group=buffer.sample_group, start_index=buffer.start_index.clone(),
+            start_source=buffer.start_source.clone(), reason=reason,
             fall=reason == 1, boundary=reason == 4, platform_loco=buffer.platform_loco.clone(),
             error_vx=vx, error_vy=vy, error_wz=wz, height_bin=terrain.height_bin.clone(),
             short_box=terrain.short_box.clone(), delta_h=terrain.delta_h.clone(),
@@ -355,9 +368,11 @@ class ComposableHeightPlayEnvCfg(ComposableHeightEnvCfg):
         self.commands = {"base_velocity": self.commands.base_velocity}
         self.configure()
 
-    def configure(self, group="all", direction="random", loco_surface="mixed"):
+    def configure(self, group="all", direction="random", loco_surface="mixed", up_start_frame=None):
         buffer = self.scene.motion_reference.motion_buffers["mirror"]
         buffer.selection, buffer.rsi, buffer.loco_surface = group, False, loco_surface
+        if up_start_frame is not None:
+            buffer.up_full_start_frame = up_start_frame
         buffer.adaptive_rsi_enabled = False
         self.commands["base_velocity"].direction = direction
 

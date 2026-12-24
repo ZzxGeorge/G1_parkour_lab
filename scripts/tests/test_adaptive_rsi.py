@@ -36,7 +36,7 @@ class AdaptiveTests(unittest.TestCase):
                 self.assertEqual(sampler.target_ratio, expected)
                 ticks, source = sampler.sample(group, ordinal)
                 self.assertEqual((source == 0).sum(), 16384)
-                self.assertTrue((ticks[source == 0] == 0).all())
+                self.assertEqual(ticks[source == 0].reshape(4, -1).unique(dim=1).flatten().tolist(), [37, 37, 0, 0])
                 ratios = (source == 2).float().reshape(4, -1).mean(-1)
                 self.assertTrue(((ratios - expected).abs() < .018).all())
                 self.assertTrue(((ticks[source == 2] >= 30) & (ticks[source == 2] < 60)).all())
@@ -53,7 +53,8 @@ class AdaptiveTests(unittest.TestCase):
     def test_rollout_attribution_and_no_visit(self):
         sampler = AdaptiveRsi(self.cache, self.cfg(adaptive_min_visits=2), 8)
         ids = torch.arange(8)
-        row = dict(group=torch.tensor([1, 1, 1, 1, 1, 2, 0, 3]), start_index=ids * 0,
+        # The first six rows start at the same tick, including the Uniform RSI draw at row 3.
+        row = dict(group=torch.tensor([1, 1, 1, 1, 1, 2, 0, 3]), start_index=(ids < 6).long() * 37,
                    start_source=(ids == 3).long(), tracking_lost=ids < 0,
                    physical_failure=ids < 0, completed=ids < 0)
         # 0 fails on a student step, 1 succeeds. 2 is teacher dominated,
@@ -89,7 +90,7 @@ class AdaptiveTests(unittest.TestCase):
         i = torch.arange(10)
         score = dict(recovered=i <= 3, top_supported=i < 2, landed=i == 1, beyond_exit=i >= 1)
         reason, success, failed = supervision_end(
-            torch.tensor([1, 3, 4, 4, 2, 1, 2, 3, 1, 0]), ((i == 2) | (i == 3)).long() * 58,
+            torch.tensor([1, 3, 4, 4, 2, 1, 2, 3, 1, 0]), (i == 2) | (i == 3),
             score, torch.tensor([-1, -1, -1, -1, 0, 1, 1, 2, -1, 0]), i != 3, i == 6,
         )
         self.assertEqual(success.nonzero().flatten().tolist(), [0, 1, 2])

@@ -5,6 +5,16 @@ import torch
 from .mirror_motion import CONTROL_HZ
 
 
+def full_start_indices(cache, cfg):
+    """First 50 Hz tick at or after each requested NPZ frame, independent of RSI bounds."""
+    frames = cache.source_frame
+    targets = frames.new_tensor([cfg.up_full_start_frame, cfg.down_full_start_frame]).repeat_interleave(2)
+    starts = torch.searchsorted(frames, targets[:, None]).squeeze(1)
+    if (starts >= cache.end).any():
+        raise ValueError("Each Climb58 Full start must leave at least one control step.")
+    return starts
+
+
 class RsiBins:
     """Static bin geometry for the four independent Mirror references."""
 

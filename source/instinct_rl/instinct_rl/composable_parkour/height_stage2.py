@@ -65,7 +65,7 @@ def end_reason(group, at_end, timed_out, boundary, fall, lost, illegal):
     return torch.where(fall, 1, reason)
 
 
-def supervision_end(group, start_index, score, reason, in_exit_lane, illegal):
+def supervision_end(group, interior_rsi, score, reason, in_exit_lane, illegal):
     """End a training segment as soon as the *measured* support gate succeeds.
 
     A descent starting mid-step or in flight may have no measurable initial
@@ -73,7 +73,7 @@ def supervision_end(group, start_index, score, reason, in_exit_lane, illegal):
     beyond the selected exit in its lane. Full starts retain the ordered gates.
     """
     down = group >= 3
-    partial = (start_index > 0) & ~score["top_supported"] & in_exit_lane
+    partial = interior_rsi & ~score["top_supported"] & in_exit_lane
     descent = score["beyond_exit"] & (score["landed"] | partial)
     success = (group > 0) & score["recovered"] & (~down | descent)
     success &= ~illegal & (reason != 1)

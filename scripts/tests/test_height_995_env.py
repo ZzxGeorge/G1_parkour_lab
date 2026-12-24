@@ -83,6 +83,8 @@ class HeightEnvironmentTests(unittest.TestCase):
         self.assertEqual(buf.start_index[buf.loco].sum(), 0)
         for group in range(1, 5):
             self.assertEqual((buf.start_source[buf.sample_group == group] == 1).sum(), 2)
+            full = (buf.sample_group == group) & (buf.start_source == task.FULL)
+            self.assertEqual(buf.start_index[full].tolist(), [37, 37] if group < 3 else [0, 0])
         origins = torch.arange(n * 3).float().reshape(n, 3)
         state = data.MotionReferenceState.make_empty(n, 29)
         buf.fill_init_reference_state(ids, origins, state)
@@ -174,6 +176,32 @@ class HeightEnvironmentTests(unittest.TestCase):
         torch.testing.assert_close(task.teacher_scan(env, scanner, "loco")[0], torch.full((272,), .37))
         torch.testing.assert_close(buf.start_index, starts)
         self.assertEqual(buf._reset_count.tolist(), [4] * 4)
+
+    def test_student_full_starts_share_the_reference_clock(self):
+        data, buffer = _load_buffer()
+        task = task_module(buffer)
+        cfg = task.HeightBufferCfg()
+        play = task.ComposableHeightPlayEnvCfg()
+        play.scene = NS(motion_reference=NS(motion_buffers={"mirror": cfg}))
+        play.commands = {"base_velocity": NS()}
+        view = NS(shared_metatype=NS(dof_names=G1_JOINT_ORDER), get_dof_limits=lambda: torch.zeros(1, 29, 2))
+        buf = task.HeightBuffer(cfg, view, LINKS, None, torch.device("cpu"))
+        buf.enable_trajectories()
+        ids, origins = torch.arange(4), torch.zeros(4, 3)
+        for requested, tick, actual in ((44, 37, 44.4), (0, 0, 0.)):
+            play.configure(group="skills", up_start_frame=requested)
+            buf.set_env_ids_assignments(slice(0, 4))
+            buf.reset(ids, torch.zeros(4, dtype=torch.bool))
+            self.assertIsNone(buf.sampler)
+            self.assertTrue((buf.start_source == task.FULL).all())
+            self.assertEqual(buf.start_index.tolist(), [tick, tick, 0, 0])
+            torch.testing.assert_close(buf.source_frame_at(torch.zeros(4)), torch.tensor([actual, actual, 250., 250.]))
+            elapsed = buf.assigned_motion_lengths
+            torch.testing.assert_close(elapsed, torch.tensor([225 - tick, 225 - tick, 94, 94]) / 50)
+            torch.testing.assert_close(buf.source_frame_at(elapsed), torch.tensor([270., 270., 362., 362.]))
+            state = data.MotionReferenceState.make_empty(4, 29)
+            buf.fill_init_reference_state(ids, origins, state)
+            torch.testing.assert_close(state.joint_pos, buf.cache.data["joint_pos"][ids, buf.start_index])
 
 
 if __name__ == "__main__":

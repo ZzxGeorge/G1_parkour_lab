@@ -11,6 +11,7 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from scripts.composable_parkour import evaluate_mirror as mirror
+from instinct_rl.composable_parkour.adaptive_rsi import FULL
 from instinct_rl.composable_parkour.height_stage2 import GROUPS, STUDENT_DIM
 from instinct_rl.composable_parkour.stage2_velocity import DIRECTIONS, DIRECTION_COMMANDS
 
@@ -23,7 +24,9 @@ def parse_args(launcher, argv=None):
     parser.add_argument("--checkpoint", type=Path, help="Student model_*.pt")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--play", choices=GROUPS, help="Watch one group in real time")
-    mode.add_argument("--group", choices=("all", "skills", "loco"), default="all", help="Evaluation subset")
+    mode.add_argument("--group", choices=("all", "skills", *GROUPS), default="all", help="Evaluation subset")
+    parser.add_argument("--up_start_frame", type=int, choices=(0, 44), default=44,
+                        help="Ascent NPZ start frame for evaluation or Play (44 matches training, 0 includes the wait)")
     parser.add_argument("--direction", choices=(*DIRECTIONS, "random"), help="For --play loco (default forward)")
     parser.add_argument("--loco-surface", choices=("mixed", "flat", "platform"), default="mixed")
     parser.add_argument("--episodes", type=int, help="Per skill and direction (128 for evaluation, continuous for GUI)")
@@ -67,7 +70,7 @@ def load_policy(runner, path):
 
 def record(snapshot, index, env_id, steps, direction):
     row = {key: value[index].item() for key, value in snapshot.items()}
-    if row["start_index"] != 0:
+    if row["start_source"] != FULL:
         raise RuntimeError("Expected a full-start evaluation episode, received RSI")
     row.update(group=GROUPS[row["group"]], env_id=env_id, steps=steps)
     if row["group"] == "loco":
@@ -135,7 +138,8 @@ def score(rows, group, episodes):
     loco = group == "loco"
     key = "direction" if loco else "group"
     scores = {}
-    for name in DIRECTIONS if loco else GROUPS[1:]:
+    skills = GROUPS[1:] if group == "skills" else (group,)
+    for name in DIRECTIONS if loco else skills:
         sample = [r for r in rows if r[key] == name]
         if len(sample) != episodes:
             raise RuntimeError(f"Expected {episodes} {name} episodes, got {len(sample)}")
@@ -144,12 +148,15 @@ def score(rows, group, episodes):
             s["command"] = DIRECTION_COMMANDS[name]
             message = f"MAE vx={s['error_vx']:.3f} vy={s['error_vy']:.3f} m/s wz={s['error_wz']:.3f} rad/s"
         else:
+            s.update(start_index=sample[0]["start_index"], start_source_frame=sample[0]["start_source_frame"])
             message = (f"complete={s['completed']}/{episodes} ({s['completion_rate']:.1%}) "
-                       f"lead match={s['correct_lead_rate']:.1%} leads={s['leads']}")
+                       f"lead match={s['correct_lead_rate']:.1%} leads={s['leads']} "
+                       f"start={s['start_source_frame']:.1f} (tick {s['start_index']})")
         print(f"{name}: {message}, falls={s['falls']}/{episodes}", flush=True)
     if loco:
         return {"overall": summarize(rows), "directions": scores, "records": rows}
-    aggregate = {side: summarize([r for r in rows if r["group"].startswith(side)]) for side in ("up", "down")}
+    aggregate = {side: summarize([r for r in rows if r["group"].startswith(side)])
+                 for side in ("up", "down") if any(name.startswith(side) for name in skills)}
     return {"overall": aggregate, "groups": scores, "records": rows}
 
 
@@ -187,13 +194,13 @@ def run_group(args, app, group):
     import instinctlab.tasks  # noqa: F401
     from instinctlab.utils.wrappers import InstinctRlVecEnvWrapper
 
-    size = len(DIRECTIONS) if group == "loco" else len(GROUPS) - 1
+    size = {"loco": len(DIRECTIONS), "skills": len(GROUPS) - 1}.get(group, 1)
     direction = "random"
     if group == "loco":
         direction = (args.direction or "forward") if args.play else "all"
     cfg = parse_env_cfg(TASK, device=args.device, num_envs=1 if args.play else size * args.episodes)
     cfg.seed = args.seed
-    cfg.configure(group=group, direction=direction, loco_surface=args.loco_surface)
+    cfg.configure(group=group, direction=direction, loco_surface=args.loco_surface, up_start_frame=args.up_start_frame)
     if args.play == "loco":
         cfg.viewer.origin_type = "asset_root"
         cfg.viewer.asset_name = "robot"
@@ -206,7 +213,7 @@ def run_group(args, app, group):
             policy = load_policy(runner, args.checkpoint)
             if args.play:
                 return play(env, policy, direction, args, app)
-            rows = evaluate(env, policy, args.seed, direction, check_scan=args.check_scan and group == "skills")
+            rows = evaluate(env, policy, args.seed, direction, check_scan=args.check_scan and group != "loco")
             return score(rows, group, args.episodes)
     finally:
         env.close()
@@ -220,7 +227,7 @@ def run(args, app):
     report = dict(
         task=TASK, checkpoint=str(args.checkpoint), student_obs_dim=STUDENT_DIM,
         seed=args.seed, terrain="late", rsi=False, loco_surface=args.loco_surface,
-        episodes_per_case=args.episodes,
+        episodes_per_case=args.episodes, up_start_frame=args.up_start_frame,
     )
     timeline = omni.timeline.get_timeline_interface()
     for i, group in enumerate((args.play,) if args.play else groups):
