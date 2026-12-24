@@ -1,4 +1,4 @@
-"""CPU inference from Stage 1A, Stage 2 and Stage 3A checkpoints without Isaac Lab or motion data."""
+"""CPU inference for Fusion and the 995D policies without Isaac Lab or motion data."""
 
 from collections.abc import Callable
 from pathlib import Path
@@ -50,10 +50,11 @@ def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
 def _check_height_contract(state):
     # Match validate_student_checkpoint without importing the training algorithms
     # and their teacher-loading dependencies in the standalone player.
-    if (not isinstance(state, dict) or not (state.get("stage2_version") == 1 or state.get("stage3a_version") == 1)
+    versions = ("stage2_version", "stage3a_version", "stage3_joint_version")
+    if (not isinstance(state, dict) or not any(state.get(key) == 1 for key in versions)
             or state.get("student_obs_dim") != STUDENT_DIM
             or tuple(map(tuple, state.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
-        raise ValueError("Expected a Composable Stage 2 or Stage 3A checkpoint with the 995D student schema.")
+        raise ValueError("Expected a Composable Stage 2, Stage 3A or Stage 3 Joint checkpoint with the 995D student schema.")
 
 
 def load_height_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:

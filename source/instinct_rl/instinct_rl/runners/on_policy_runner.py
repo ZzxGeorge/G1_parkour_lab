@@ -223,6 +223,8 @@ class OnPolicyRunner:
             # Save the actor that collected the selected window, before the next PPO update.
             if self.log_dir is not None and getattr(self.alg, "save_best_natural", False):
                 self.save(os.path.join(self.log_dir, "best_natural.pt"))
+            if self.log_dir is not None and getattr(self.alg, "save_best_balanced", False):
+                self.save(os.path.join(self.log_dir, "best_balanced.pt"))
             losses, stats = self.alg.update(self.current_learning_iteration)
             stop = time.time()
             learn_time = stop - start

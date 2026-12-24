@@ -236,6 +236,9 @@ class ComposableTransitionEnvCfg(ComposableHeightEnvCfg):
 
 
 class ComposableTransitionEnv(ComposableHeightEnv):
+    def _make_transition(self, buf):
+        return TransitionState(buf.sample_group, self.cfg.transition, self.step_dt, self.geometry.limits)
+
     def load_managers(self):
         # Sensors have initialized their physical views. ObservationManager probes
         # term sizes in its constructor, so the training state must already exist.
@@ -243,7 +246,7 @@ class ComposableTransitionEnv(ComposableHeightEnv):
         cfg = self.cfg.transition
         self.geometry = TransitionGeometry(self.scene["robot"].body_names,
                                            self.scene.sensors["contact_forces"].body_names, self.device)
-        self.transition = TransitionState(buf.sample_group, cfg, self.step_dt, self.geometry.limits)
+        self.transition = self._make_transition(buf)
         self.follow_steps = torch.tensor([cfg.follow_s, cfg.follow_s, cfg.turn_s, cfg.turn_s],
                                          device=self.device).div(self.step_dt).round().long()
         self.matcher = EntryMatcher(buf.cache, buf.link_of_interests, self.cfg.entry_match) if (

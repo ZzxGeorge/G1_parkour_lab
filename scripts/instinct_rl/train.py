@@ -46,7 +46,7 @@ parser.add_argument(
     help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
 )
 parser.add_argument("--init_checkpoint", type=str, default=None,
-                    help="Initialize Stage III or Composable 3A actor + normalizer from a distilled student PT.")
+                    help="Initialize a Stage III, Composable 3A or Joint actor + normalizer from a distilled student PT.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -235,13 +235,22 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         log_root_path = args_cli.logroot
 
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
+    joint_task = args_cli.task == "Instinct-Composable-Transition-Joint-PPO-995D-G1-v0"
     if agent_cfg.resume:
-        if os.path.isabs(agent_cfg.load_run):
+        # A joint ablation's run name may contain literal Hydra lists, e.g.
+        # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
+        if joint_task and os.path.isfile(os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
+            resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+        elif os.path.isabs(agent_cfg.load_run):
             resume_path = get_checkpoint_path(
                 os.path.dirname(agent_cfg.load_run), os.path.basename(agent_cfg.load_run), agent_cfg.load_checkpoint
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
+    if joint_task:
+        from instinct_rl.composable_parkour.joint_config import configure_joint
+
+        configure_joint(env_cfg, agent_cfg, resume_path if agent_cfg.resume else None)
     cli_args.configure_mirror_frame(env_cfg, args_cli, resume_path if agent_cfg.resume else None)
     # specify directory for logging runs: {time-stamp}_{run_name}
     log_dir = datetime.now().strftime("%Y%m%d_%H%M%S")

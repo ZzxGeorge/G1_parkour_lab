@@ -14,6 +14,8 @@ from .composable_dagger import validate_student_checkpoint
 class ComposableTransitionPPO(ActionKeepPPO):
     save_completed_iterations = True
     student_schema_validator = staticmethod(validate_student_checkpoint)
+    checkpoint_key = "stage3a_version"
+    checkpoint_name = "Stage 3A"
 
     def __init__(self, actor_critic, selection_flat_tolerance=.10, **kwargs):
         super().__init__(actor_critic, **kwargs)
@@ -103,18 +105,21 @@ class ComposableTransitionPPO(ActionKeepPPO):
         return result
 
     def state_dict(self):
-        return dict(super().state_dict(), stage3a_version=1, student_obs_dim=STUDENT_DIM,
+        state = super().state_dict()
+        state[self.checkpoint_key] = 1
+        return dict(state, student_obs_dim=STUDENT_DIM,
                     student_obs_schema=STUDENT_SCHEMA, transition_state=self.stage.state_dict(),
                     transition_selection=dict(best_min=self.best_min, flat_baseline=self.flat_baseline))
 
     def load_state_dict(self, state_dict):
-        if (state_dict.get("stage3a_version") != 1 or state_dict.get("student_obs_dim") != STUDENT_DIM
+        if (state_dict.get(self.checkpoint_key) != 1 or state_dict.get("student_obs_dim") != STUDENT_DIM
                 or tuple(map(tuple, state_dict.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
-            raise ValueError("Resume needs a Stage 3A PPO checkpoint. Use --init_checkpoint for a Stage 2 student.")
+            raise ValueError(f"Resume needs a {self.checkpoint_name} PPO checkpoint. "
+                             "Use --init_checkpoint for a Stage 2 student.")
         for field in ("action_keep_reference", "critic_warmup_state", "optimizer_state_dict",
                       "policy_normalizer_state_dict", "critic_normalizer_state_dict"):
             if field not in state_dict:
-                raise ValueError(f"Stage 3A resume is missing {field}.")
+                raise ValueError(f"{self.checkpoint_name} resume is missing {field}.")
         keep_disabled = self.action_keep_coef == 0.
         super().load_state_dict(state_dict)
         if keep_disabled:

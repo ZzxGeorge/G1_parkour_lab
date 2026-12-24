@@ -200,16 +200,19 @@ class TransitionState:
         ), self.done)
         self._reward(s, command, error_xy, error_yaw, match, touch, cross, arrival, recover, completed,
                      failed, regularizers)
+        self._keep_weights(s, trusted, failed)
+        return self.done
 
+    def _keep_weights(self, s, trusted, failed):
         # These weights apply to the NEXT action on the current observation. A natural
         # approach is never tethered to the student, even at a high matching score.
+        x, y = s.root[:, :2].unbind(1)
         interior = (x.abs() > .55) & (x > -2.45) & (y.abs() < .95)
         walk = self.loco & ((self.loco_type == GROUND) | ((self.loco_type != EDGE) & interior))
         self.keep[:, 0] = (walk & (s.gravity[:, 2] < -.85) & ~failed).float()
         # Leave room to adjust steps in preparation, even on a reference-start attempt.
         self.keep[:, 1] = (~self.loco & (self.source == REF) & trusted & (self.phase != PREPARE)
                            & ~self.recovered & ~failed).float()
-        return self.done
 
     def _reward(self, s, command, error_xy, error_yaw, match, touch, cross, arrival, recover,
                 completed, failed, regularizers):
@@ -225,7 +228,8 @@ class TransitionState:
         scale = 1. - (1. - w.prepare_scale) * (1. + x / self.prepare).clamp(0., 1.)
         # No angular-tracking income for standing still instead of approaching the target.
         effective = (approach * self.start_distance / (dt * self.vx.clamp_min(.1))).clamp(0., 1.)
-        scale *= effective * self.heading.cos().clamp_min(0.)
+        forward = effective * self.heading.cos().clamp_min(0.)
+        scale *= forward
         scale = torch.where(self.core, w.core_scale, scale)
         scale = torch.where(self.recovered, (self.post_ticks / self.ramp).clamp_max(1.), scale)
         scale = torch.where(self.loco | (command[:, 0].eq(0) & ~self.entered), 1., scale)
@@ -242,6 +246,13 @@ class TransitionState:
             action_rate=dt * w.action_rate * regularizers[0], limits=dt * w.limits * regularizers[1],
             power=dt * w.power * regularizers[2],
         )
+        self._finish_reward(terms, s, command, error_xy, error_yaw, forward, completed, failed)
+
+    def _finish_reward(self, terms, s, command, error_xy, error_yaw, forward, completed, failed):
+        """Allow the joint task to mix continuous rates before this one accumulation."""
+        self._record_reward(terms)
+
+    def _record_reward(self, terms):
         values = torch.stack(tuple(terms.values()))
         self.reward.copy_(values.sum(0))
         if not self.samples:
@@ -249,7 +260,7 @@ class TransitionState:
             self._sum = values.sum(1)
         else:
             self._sum.add_(values.sum(1))
-        self.samples += len(x)
+        self.samples += len(self.group)
 
     def set_warmup(self, active):
         self.warmup = bool(active)

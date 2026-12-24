@@ -37,6 +37,7 @@ from .mirror_teacher import MirrorTeacherPPO
 from .critic_warmup_ppo import CriticWarmupPPO
 from .action_keep_ppo import ActionKeepPPO
 from .composable_transition_ppo import ComposableTransitionPPO
+from .composable_joint_ppo import ComposableJointPPO
 from .tppo import TPPO
 from .vae_distill import VaeDistill
 from .vae_ppo_distill import MultiTeacherVaePpoDistill, VaePpoDistill
@@ -59,6 +60,7 @@ __all__ = [
     "CriticWarmupPPO",
     "ActionKeepPPO",
     "ComposableTransitionPPO",
+    "ComposableJointPPO",
     "TPPO",
     "EstimatorPPO",
     "EstimatorTPPO",

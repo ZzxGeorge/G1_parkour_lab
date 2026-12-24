@@ -41,6 +41,8 @@ class EdgeState:
     knee_top: torch.Tensor
     unloaded: torch.Tensor
     body_force: torch.Tensor
+    knees: torch.Tensor | None = None
+    wrists: torch.Tensor | None = None
 
     def lead_step(self, start_x, step_m=.06, load_n=ContactLimits().min_foot_n):
         """Downward preparation step relative to the ankles *at entry* into the preparation zone."""
@@ -131,8 +133,11 @@ class TransitionGeometry:
         history = forces[:, None] if force_history is None else force_history
         body_force = torch.linalg.vector_norm(history.index_select(2, self.trunk), dim=-1).amax((1, 2))
         height = root[:, 2] + torch.where(down, 0., top)
+        # BODIES orders knees L/R then each wrist's roll, pitch, yaw links. Reuse
+        # these edge-frame views for EREM without another gather or rotation.
         return EdgeState(root, velocity, feet, foot_velocity, data.projected_gravity_b, height, toe_x,
-                         top_load, ground_load, hand_top, knee_top, unloaded, body_force)
+                         top_load, ground_load, hand_top, knee_top, unloaded, body_force,
+                         knees=local[:, 2:4], wrists=local[:, 6::3])
 
 
 def _features(root, velocity, feet, foot_velocity, gravity, height, support):
