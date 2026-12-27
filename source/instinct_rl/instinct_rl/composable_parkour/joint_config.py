@@ -8,6 +8,9 @@ import torch
 
 def environment_options(cfg):
     # Persist plain values only. No manager configs, devices, paths or simulator objects.
+    if hasattr(cfg, "v3"):
+        return dict(group_fractions=tuple(cfg.group_fractions), transition=asdict(cfg.transition),
+                    v3=asdict(cfg.v3), gait=asdict(cfg.gait))
     return dict(group_fractions=tuple(cfg.group_fractions),
                 fusion_loco_rewards_enabled=cfg.fusion_loco_rewards_enabled,
                 entry_match_enabled=cfg.entry_match_enabled, entry_match=asdict(cfg.entry_match),
@@ -30,10 +33,13 @@ def configure_joint(cfg, agent, resume_path=None):
     On resume, the joint file contains both anchors and the Fusion reward table.
     """
     algo = agent.algorithm
+    v3 = hasattr(cfg, "v3")
+    name = "Stage 3 V3" if v3 else "Stage 3 Joint"
+    version = "stage3_v3_version" if v3 else "stage3_joint_version"
     if resume_path is not None:
         state = torch.load(resume_path, map_location="cpu", weights_only=True, mmap=True)
-        if state.get("stage3_joint_version") != 1:
-            raise ValueError("Stage 3 Joint resume requires a joint checkpoint. Use --init_checkpoint for Stage 2.")
+        if state.get(version) != 1:
+            raise ValueError(f"{name} resume requires a {name} checkpoint. Use --init_checkpoint for Stage 2.")
         opts = state["joint_config"]
         _restore(cfg, opts["env"])
         _restore(algo, opts["algorithm"])
@@ -51,7 +57,10 @@ def configure_joint(cfg, agent, resume_path=None):
             algo.fusion_checkpoint = None
     cfg.fusion_rewards = state["fusion_contract"]["rewards"] if cfg.fusion_loco_rewards_enabled else {}
     cfg.scene.motion_reference.motion_buffers["mirror"].group_fractions = tuple(cfg.group_fractions)
-    cfg.run_name = "Joint995D_EREM" if cfg.erem.enabled else "Joint995D_V2"
-    print(f"[Stage 3 Joint] groups={cfg.group_fractions}, EREM={cfg.erem.enabled}, "
+    if v3:
+        cfg.run_name = "Stage3V3_995D"
+    else:
+        cfg.run_name = "Joint995D_EREM" if cfg.erem.enabled else "Joint995D_V2"
+    print(f"[{name}] groups={cfg.group_fractions}, EREM={not v3 and cfg.erem.enabled}, "
           f"AMP={algo.loco_amp_enabled}, rewards={len(cfg.fusion_rewards)}, "
           f"walk_teacher={algo.walk_teacher}, group_adv_norm={algo.group_adv_norm}")

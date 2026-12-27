@@ -37,6 +37,7 @@ class HeightControlsTests(unittest.TestCase):
             self.assertEqual(path, logs / EXPERIMENTS[0] / "trial" / "model_3000.pt")
             self.assertIn("g1_composable_transition_ppo_995d", out.getvalue())
             self.assertIn("g1_composable_transition_joint_ppo_995d", out.getvalue())
+            self.assertIn("g1_composable_stage3_v3_ppo_995d", out.getvalue())
             self.assertNotIn("amp_fusion", out.getvalue())
 
     def test_manual_spawn_and_limits(self):

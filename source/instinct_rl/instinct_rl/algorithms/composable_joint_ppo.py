@@ -115,6 +115,9 @@ class ComposableJointPPO(ComposableTransitionPPO):
         # decision input across the warmup boundary, independent of v1 action_keep_coef.
         return dict(pack, action_keep_raw_policy=pack["policy"].to(self.device).detach())
 
+    def _stage2_input(self, raw, ids, obs_pack):
+        return raw.index_select(0, ids)
+
     @torch.no_grad()
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
         index = self.storage.step
@@ -141,7 +144,7 @@ class ComposableJointPPO(ComposableTransitionPPO):
                 ref = ref | walk
             if self.skill_keep_coef or self.walk_teacher == "stage2":
                 ids = ref.nonzero(as_tuple=True)[0]
-                inputs = self.reference_normalizer(raw.index_select(0, ids))
+                inputs = self.reference_normalizer(self._stage2_input(raw, ids, obs_pack))
                 labels.index_copy_(0, ids, self.reference_policy.act_inference(inputs))
         return self.act(obs, critic_obs)
 

@@ -167,8 +167,8 @@ class TransitionObservationsCfg:
     action_keep: ScalarGroupCfg = ScalarGroupCfg(value=ObservationTermCfg(func=keep_weights))
 
 
-def transition_outcome(env):
-    """Sole owner of the 50 Hz state advance. RewardManager reads its cached result next."""
+def transition_measurement(env):
+    """Outgoing physical state before automatic resets, shared across Stage 3 tasks."""
     buf, stage = _buffer(env), env.transition
     robot = env.scene["robot"].data
     basis = buf.edge_basis
@@ -179,13 +179,22 @@ def transition_outcome(env):
         flat=stage.loco & (stage.loco_type == GROUND),
         force_history=contact.net_forces_w_history,
     )
-    match = env.matcher.score(state, stage.down) if env.matcher is not None else stage.vx.new_zeros(stage.vx.shape)
     # Use the same yaw-frame COM velocity and world yaw rate as Fusion's tracking kernels.
     yaw = robot.heading_w
     c, s = yaw.cos(), yaw.sin()
     vx, vy = robot.root_lin_vel_w[:, :2].unbind(1)
     measured = torch.stack((c * vx + s * vy, c * vy - s * vx, robot.root_ang_vel_w[:, 2]), 1)
     heading = yaw - torch.atan2(basis[:, 1, 0], basis[:, 0, 0])
+    command = env.command_manager.get_command("base_velocity")
+    regularizers = (mdp.action_rate_l2(env), mdp.joint_pos_limits(env), joint_power(env))
+    return state, buf.terrain.top, heading, measured, command, regularizers
+
+
+def transition_outcome(env):
+    """Sole owner of the 50 Hz state advance. RewardManager reads its cached result next."""
+    state, top, heading, measured, command, regularizers = transition_measurement(env)
+    buf, stage, robot = _buffer(env), env.transition, env.scene["robot"].data
+    match = env.matcher.score(state, stage.down) if env.matcher is not None else stage.vx.new_zeros(stage.vx.shape)
     # Only reference resets use a proximity gate for the frozen action anchor.
     # A reference ending or drifting away never stops the robot or the episode.
     tick = buf.start_index + stage.tick + 1
@@ -194,9 +203,7 @@ def transition_outcome(env):
     q = buf.cache.data["joint_pos"][buf.group, bounded]
     trusted = ((tick < buf.end_index) & ((state.root - target).norm(dim=1) < .35)
                & ((robot.joint_pos - q).square().mean(dim=1) < .45**2))
-    command = env.command_manager.get_command("base_velocity")
-    return stage.advance(state, buf.terrain.top, heading, measured, command, match, trusted,
-                         (mdp.action_rate_l2(env), mdp.joint_pos_limits(env), joint_power(env)))
+    return stage.advance(state, top, heading, measured, command, match, trusted, regularizers)
 
 
 def transition_reward(env):

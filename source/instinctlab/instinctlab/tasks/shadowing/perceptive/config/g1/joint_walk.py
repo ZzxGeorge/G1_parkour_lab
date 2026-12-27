@@ -83,8 +83,8 @@ class JointWalk:
             print("[Stage 3] Fusion continuous weights before dt and phase gating:", self.weights)
 
     @torch.no_grad()
-    def __call__(self, support_z, first, progress):
-        """Evaluate outgoing states before reset. All outputs are per-environment vectors."""
+    def __call__(self, support_z, first, progress, *, gate_bonuses=False):
+        """Joint scales tracking by progress. V3 gates positive terms by gait validity only."""
         view = self.view
         view.amp_first_action = first
         view.scene.env_origins[:, 2].copy_(support_z)
@@ -93,7 +93,7 @@ class JointWalk:
         total = torch.zeros_like(support_z)
         for name, term in self.terms.items():
             rate = term.func(view, **term.params)
-            if name in _TRACKING:
+            if name in _TRACKING or (gate_bonuses and term.weight > 0.):
                 rate = rate * progress
             total.add_(rate, alpha=term.weight)
         return total, self._diagnostics(signals)

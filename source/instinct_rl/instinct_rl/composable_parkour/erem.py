@@ -51,6 +51,26 @@ class EremCfg:
     track_scales: tuple = (.20, .15, .30, .15, .20, .15, .45, .80, 1.)
 
 
+def tracking_terms(diff, q_error, source, down, cfg, weights):
+    """Seven group mean-square errors and their normalized, weighted similarity."""
+    x, z, gravity, foot, hand, knee, joint, vx, vz = cfg.track_scales
+    low, high = cfg.down_cross_frames
+    exit_band = down & (source >= low) & (source <= high)
+    # Downward demonstrations exceed the allowed forward speed near the rim.
+    wx = torch.where(exit_band, cfg.down_cross_x_weight, .5)
+    dv = torch.where(exit_band, 0., .5)
+    sq = diff.square()
+    errors = torch.stack(((sq[:, 0] + sq[:, 2]) / 2, sq[:, 3:6].mean(1), sq[:, 7:13].mean(1),
+                          sq[:, 19:25].mean(1), sq[:, 25:31].mean(1), q_error.square().mean(1),
+                          dv*sq[:, 1] + (1.-dv)*sq[:, 6]), 1)
+    normalized = torch.stack((wx*sq[:, 0]/x**2 + (1.-wx)*sq[:, 2]/z**2,
+                              errors[:, 1]/gravity**2, errors[:, 2]/foot**2, errors[:, 3]/hand**2,
+                              errors[:, 4]/knee**2, errors[:, 5]/joint**2,
+                              dv*sq[:, 1]/vx**2 + (1.-dv)*sq[:, 6]/vz**2), 1)
+    score = ((-normalized).exp() * weights).sum(1).clamp(0., 1.)
+    return errors, score
+
+
 class Erem:
     """Only the physical stage owns episode time, commands, milestones and terminations."""
 
@@ -181,22 +201,8 @@ class Erem:
         invalid = ~self.locked | self.finished | ~finite
         diff = (actual - target).masked_fill(invalid[:, None], 0.)
         q_error = (joints - self.bank.joints[group, k]).masked_fill(invalid[:, None], 0.)
-        x, z, gravity, foot, hand, knee, joint, vx, vz = cfg.track_scales
-        source = self.bank.frames[group, k]
-        low, high = cfg.down_cross_frames
-        exit_band = self.stage.down & (source >= low) & (source <= high)
-        # Downward demonstrations exceed the allowed forward speed near the rim.
-        wx = torch.where(exit_band, cfg.down_cross_x_weight, .5)
-        dv = torch.where(exit_band, 0., .5)
-        sq = diff.square()
-        errors = torch.stack(((sq[:, 0] + sq[:, 2]) / 2, sq[:, 3:6].mean(1), sq[:, 7:13].mean(1),
-                              sq[:, 19:25].mean(1), sq[:, 25:31].mean(1), q_error.square().mean(1),
-                              dv*sq[:, 1] + (1.-dv)*sq[:, 6]), 1)
-        normalized = torch.stack((wx*sq[:, 0]/x**2 + (1.-wx)*sq[:, 2]/z**2,
-                                  errors[:, 1]/gravity**2, errors[:, 2]/foot**2, errors[:, 3]/hand**2,
-                                  errors[:, 4]/knee**2, errors[:, 5]/joint**2,
-                                  dv*sq[:, 1]/vx**2 + (1.-dv)*sq[:, 6]/vz**2), 1)
-        score = ((-normalized).exp() * self.track_weights).sum(1).clamp(0., 1.)
+        errors, score = tracking_terms(diff, q_error, self.bank.frames[group, k], self.stage.down, cfg,
+                                       self.track_weights)
         severe = (errors[:, 0]*2 > cfg.mismatch_root_m**2) | (errors[:, 5] > cfg.mismatch_joints_rad**2)
         return errors.sqrt(), score, severe, finite
 

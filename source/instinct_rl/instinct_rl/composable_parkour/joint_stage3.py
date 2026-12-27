@@ -55,13 +55,18 @@ class JointTransitionState(TransitionState):
         if self.erem is not None:
             self.erem.reset(ids, self.buffer.group[ids], self.buffer.start_index[ids])
 
-    def _gate(self, s, command, forward):
+    def _update_support(self, s):
         # Retain the last support surface in flight. A pelvis crossing cannot switch
         # a surface, and straddling the two levels cannot produce flat-ground targets.
         upper = s.top_load.amax(1) >= self.limits.min_foot_n
         lower = s.ground_load.amax(1) >= self.limits.min_foot_n
         self.mixed.copy_(upper & lower)
         self.on_top.copy_(torch.where(upper ^ lower, upper, self.on_top))
+        # unloaded includes knees and wrists on the ground, where *_top is always false.
+        self.nonwalk.copy_(self.mixed | ~s.unloaded | s.hand_top.any(1) | s.knee_top.any(1))
+
+    def _gate(self, s, command, forward):
+        self._update_support(s)
         preparing = self.phase == PREPARE
         self.entry_tick.copy_(torch.where(preparing & (self.entry_tick == 0), self.tick, self.entry_tick))
         distance = (-s.root[:, 0] / self.prepare).clamp(0., 1.)
@@ -70,8 +75,6 @@ class JointTransitionState(TransitionState):
         gate = torch.where(preparing, prep, 1.)
         gate.masked_fill_(self.phase == CORE, 0.)
         gate = torch.where(self.recovered, (self.post_ticks / self.ramp).clamp_max(1.), gate)
-        # unloaded includes knees and wrists on the ground, where *_top is always false.
-        self.nonwalk.copy_(self.mixed | ~s.unloaded | s.hand_top.any(1) | s.knee_top.any(1))
         # LOCO has no climbing exemption. Keep the Fusion physical terms active
         # even when the same state is ineligible for tracking, AMP and walking BC.
         self.g.copy_(torch.where(self.loco, 1., gate.masked_fill(self.nonwalk, 0.)))

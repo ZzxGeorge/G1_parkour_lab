@@ -235,7 +235,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         log_root_path = args_cli.logroot
 
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
-    joint_task = args_cli.task == "Instinct-Composable-Transition-Joint-PPO-995D-G1-v0"
+    joint_task = args_cli.task in ("Instinct-Composable-Transition-Joint-PPO-995D-G1-v0",
+                                   "Instinct-Composable-Stage3-V3-PPO-995D-G1-v0")
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.

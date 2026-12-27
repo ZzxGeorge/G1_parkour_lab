@@ -147,6 +147,15 @@ class TransitionState:
                                              self.delay_to_load))
         return touch, cross, arrival, recover, bearing
 
+    def _wrong_edge(self, s):
+        x, y = s.root[:, :2].unbind(1)
+        off_side = y.abs() > 1.5
+        platform = self.loco & (self.loco_type != GROUND)
+        wrong = platform & ((x > 0) | (x < -3.) | off_side | (s.ground_load.amax(1) >= self.limits.min_foot_n))
+        wrong |= self.up & (off_side | (x > 3.) | (self.recovered & (x < 0.)))
+        wrong |= self.down & ((off_side & ~self.recovered) | (x < -3.) | (self.recovered & (x < 0.)))
+        return wrong
+
     def advance(self, state, top, heading, measured, command, similarity, trusted, regularizers):
         """Consume the observation AFTER one action. All results refer to this outgoing episode."""
         cfg, dt, s = self.cfg, self.dt, state
@@ -160,13 +169,8 @@ class TransitionState:
         self.xy.copy_(s.root[:, :2])
         match = self._entry(s, command, similarity)
         touch, cross, arrival, recover, bearing = self._transfer(s, top)
-        x, y, z = s.root.unbind(1)
         fall = s.body_force >= cfg.body_contact_n
-        off_side = y.abs() > 1.5
-        platform = self.loco & (self.loco_type != GROUND)
-        wrong = (platform & ((x > 0) | (x < -3.) | off_side | (s.ground_load.amax(1) >= self.limits.min_foot_n)))
-        wrong |= self.up & (off_side | (x > 3.) | (self.recovered & (x < 0.)))
-        wrong |= self.down & ((off_side & ~self.recovered) | (x < -3.) | (self.recovered & (x < 0.)))
+        wrong = self._wrong_edge(s)
         failed = fall | wrong
         self.recovered &= ~(recover & failed)
         self.phase.copy_(torch.where(self.core, CORE, self.entered.long()))

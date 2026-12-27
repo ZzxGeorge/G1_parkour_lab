@@ -108,6 +108,10 @@ class JointWalkTests(unittest.TestCase):
         torch.testing.assert_close(diag["clearance"], torch.full((4,), .05))
         torch.testing.assert_close(diag["slide"], torch.tensor([.5, .5, 0., 0.]))
         torch.testing.assert_close(diag["spin"], torch.tensor([1., 1., 0., 0.]))
+        # V3 drops even the positive swing signal when walking is unreliable.
+        # The same physical penalties remain, independent of command progress.
+        invalid, _ = walk(self.support, self.first, torch.zeros(4), gate_bonuses=True)
+        torch.testing.assert_close(invalid[:2], result[:2] - .2 * math.tanh(1.))
         torch.testing.assert_close(diag["tilt"], torch.full((4,), 30.))
         self.assertEqual(diag["low_flight"].tolist(), [False, False, True, False])
         torch.testing.assert_close(self.env.scene.env_origins, before)

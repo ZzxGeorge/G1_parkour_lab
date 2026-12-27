@@ -19,39 +19,50 @@ def live_features(s, knees, wrists):
     return features(s.root, s.velocity, s.gravity, relative, s.foot_velocity)
 
 
-class ReferenceBank:
-    """Precompute edge-relative offsets and derivatives for all four MirrorCache groups."""
+class EdgeTargets:
+    """Edge-relative poses and height derivatives, without a matcher or a clock."""
 
-    def __init__(self, cache, links, cfg):
+    def __init__(self, cache, links, groups=slice(None)):
         bodies = [links.index(f"{side}_{part}_link") for part in ("ankle_roll", "wrist_yaw", "knee")
                   for side in SIDES]
-        data, delta = cache.data, cache.height_delta
-        basis = cache.edge_basis
-        self.frames = cache.source_frame
+        self.ankles = bodies[:2]
+        data = {key: value[groups] for key, value in cache.data.items()}
+        delta = {key: value[groups] for key, value in cache.height_delta.items()}
+        basis = cache.edge_basis[groups]
+        self.frames = cache.source_frame[groups]
         self.joints = data["joint_pos"]
-        limits = self.frames.new_tensor(cfg.tail_frames).repeat_interleave(2)
-        within = (self.frames <= limits[:, None]) | (limits[:, None] < 0)
-        self.end = torch.minimum(cache.end, within.sum(1) - 1)
-        root = torch.bmm(data["base_pos_w"] - cache.edge_origin[:, None], basis)
+        self.root = torch.bmm(data["base_pos_w"] - cache.edge_origin[groups, None], basis)
         velocity = torch.bmm(data["base_lin_vel_w"], basis)
         w, x, y, z = data["base_quat_w"].unbind(-1)
         gravity = torch.stack((2*(w*y - x*z), -2*(w*x + y*z), 2*(x*x + y*y) - 1), -1)
         relative = (data["link_pos_w"][:, :, bodies] - data["base_pos_w"][:, :, None]) @ basis[:, None]
         foot_velocity = data["link_lin_vel_w"][:, :, bodies[:2]] @ basis[:, None]
-        self.values = features(root, velocity, gravity, relative, foot_velocity)
+        self.values = features(self.root, velocity, gravity, relative, foot_velocity)
 
         # The top edge translates vertically by dh. Relative links translate by
         # (alpha_link - alpha_pelvis) * dh. World and edge share the vertical.
         dz = delta["base_pos_w"].clone()
         dz[..., 2] -= 1.
+        self.root_slope = dz
         relative_dz = delta["link_pos_w"][:, :, bodies] - delta["base_pos_w"][:, :, None]
         self.slope = features(dz, delta["base_lin_vel_w"], torch.zeros_like(gravity),
                               relative_dz, delta["link_lin_vel_w"][:, :, bodies[:2]])
-        soles = MirrorMetrics(0, root.device)
-        count = root.shape[1]
-        quats = data["link_quat_w"][:, :, bodies[:2]].flatten(0, 1)
+
+
+class ReferenceBank(EdgeTargets):
+    """Add the matching-only sole geometry for the four original/mirror groups."""
+
+    def __init__(self, cache, links, cfg):
+        super().__init__(cache, links)
+        limits = self.frames.new_tensor(cfg.tail_frames).repeat_interleave(2)
+        within = (self.frames <= limits[:, None]) | (limits[:, None] < 0)
+        self.end = torch.minimum(cache.end, within.sum(1) - 1)
+        basis = cache.edge_basis
+        soles = MirrorMetrics(0, self.root.device)
+        count = self.root.shape[1]
+        quats = cache.data["link_quat_w"][:, :, self.ankles].flatten(0, 1)
         offsets = _offsets(quats, soles.centres, basis.repeat_interleave(count, 0))
-        feet = root[:, :, None] + relative[:, :, :2]
+        feet = self.root[:, :, None] + self.values[..., 7:13].unflatten(-1, (2, 3))
         balls = feet[..., None, :] + offsets.reshape(4, count, 2, -1, 3)
         bx, by, bz = balls.unbind(-1)
         inward = torch.cat((bx[:2], -bx[2:]))

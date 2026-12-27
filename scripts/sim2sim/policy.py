@@ -50,15 +50,15 @@ def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
 def _check_height_contract(state):
     # Match validate_student_checkpoint without importing the training algorithms
     # and their teacher-loading dependencies in the standalone player.
-    versions = ("stage2_version", "stage3a_version", "stage3_joint_version")
+    versions = ("stage2_version", "stage3a_version", "stage3_joint_version", "stage3_v3_version")
     if (not isinstance(state, dict) or not any(state.get(key) == 1 for key in versions)
             or state.get("student_obs_dim") != STUDENT_DIM
             or tuple(map(tuple, state.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
-        raise ValueError("Expected a Composable Stage 2, Stage 3A or Stage 3 Joint checkpoint with the 995D student schema.")
+        raise ValueError("Expected a Composable Stage 2, Stage 3A, Joint or V3 checkpoint with the 995D student schema.")
 
 
 def load_height_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
-    """Use the current Actor and RMS. Stage 3A's frozen anchor is for training only."""
+    """Use only the current Actor and RMS. Frozen teachers are for training only."""
     return _load_actor(path, STUDENT_DIM, _check_height_contract)
 
 
