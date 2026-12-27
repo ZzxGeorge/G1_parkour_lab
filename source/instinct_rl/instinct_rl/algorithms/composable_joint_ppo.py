@@ -118,6 +118,10 @@ class ComposableJointPPO(ComposableTransitionPPO):
     def _stage2_input(self, raw, ids, obs_pack):
         return raw.index_select(0, ids)
 
+    @property
+    def _skill_enabled(self):
+        return bool(self.skill_keep_coef)
+
     @torch.no_grad()
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
         index = self.storage.step
@@ -131,7 +135,7 @@ class ComposableJointPPO(ComposableTransitionPPO):
             weights.copy_(obs_pack["action_keep"])
             if self.walk_teacher == "off" or not self.walk_bc_coef:
                 weights[:, 0].zero_()
-            if not self.skill_keep_coef:
+            if not self._skill_enabled:
                 weights[:, 1].zero_()
             raw = obs_pack["action_keep_raw_policy"]
             walk, ref = weights.bool().unbind(1)
@@ -142,7 +146,7 @@ class ComposableJointPPO(ComposableTransitionPPO):
                 labels.index_copy_(0, ids, self.fusion_actor(self.fusion_rms(teacher_input)))
             if self.walk_teacher == "stage2":
                 ref = ref | walk
-            if self.skill_keep_coef or self.walk_teacher == "stage2":
+            if self._skill_enabled or self.walk_teacher == "stage2":
                 ids = ref.nonzero(as_tuple=True)[0]
                 inputs = self.reference_normalizer(self._stage2_input(raw, ids, obs_pack))
                 labels.index_copy_(0, ids, self.reference_policy.act_inference(inputs))

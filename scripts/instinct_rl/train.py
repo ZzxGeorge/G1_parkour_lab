@@ -46,7 +46,7 @@ parser.add_argument(
     help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
 )
 parser.add_argument("--init_checkpoint", type=str, default=None,
-                    help="Initialize a Stage III, Composable 3A or Joint actor + normalizer from a distilled student PT.")
+                    help="Initialize a Stage III or Composable Stage 3 actor + normalizer from a distilled student PT.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -236,7 +236,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
     joint_task = args_cli.task in ("Instinct-Composable-Transition-Joint-PPO-995D-G1-v0",
-                                   "Instinct-Composable-Stage3-V3-PPO-995D-G1-v0")
+                                   "Instinct-Composable-Stage3-V3-PPO-995D-G1-v0",
+                                   "Instinct-Composable-Stage3-V31-PPO-995D-G1-v0")
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.

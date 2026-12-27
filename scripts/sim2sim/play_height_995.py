@@ -1,4 +1,4 @@
-"""Drive a Stage 2, Stage 3A, Joint or V3 policy on a fixed 3 m platform in MuJoCo."""
+"""Drive a Stage 2, Stage 3A, Joint, V3 or V3.1 policy on a fixed 3 m platform in MuJoCo."""
 
 import argparse
 from pathlib import Path
@@ -13,7 +13,8 @@ from .policy import load_height_policy
 
 
 EXPERIMENTS = ("g1_composable_height_dagger_995d", "g1_composable_transition_ppo_995d",
-               "g1_composable_transition_joint_ppo_995d", "g1_composable_stage3_v3_ppo_995d")
+               "g1_composable_transition_joint_ppo_995d", "g1_composable_stage3_v3_ppo_995d",
+               "g1_composable_stage3_v31_ppo_995d")
 
 
 def make_robot(args):
@@ -27,7 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--spawn", choices=("ground", "platform"), default="ground",
                         help="Start facing the entrance from 2.5 m away, or on top at the center.")
-    return run_player(parser, title="Stage 2 / 3A / Joint / V3 | Height 995D", experiments=EXPERIMENTS,
+    return run_player(parser, title="Stage 2 / 3A / Joint / V3 / V3.1 | Height 995D", experiments=EXPERIMENTS,
                       policy_loader=load_height_policy, robot_factory=make_robot)
 
 

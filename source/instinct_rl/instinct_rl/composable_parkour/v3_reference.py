@@ -48,22 +48,27 @@ class V3Reference(EdgeTargets):
         d = self.direction
         target = self.root[d, k] + delta_h[:, None] * self.root_slope[d, k]
         q_error = joints - self.joints[d, k]
-        trusted = (valid & ((root - target).square().sum(1) < self.cfg.bc_root_m**2)
-                   & (q_error.square().mean(1) < self.cfg.bc_joints_rad**2))
-        return k, valid, trusted, q_error
+        root_sq = (root - target).square().sum(1)
+        joint_mse = q_error.square().mean(1)
+        trusted = valid & (root_sq < self.cfg.bc_root_m**2) & (joint_mse < self.cfg.bc_joints_rad**2)
+        return k, valid, trusted, q_error, root_sq, joint_mse
 
     def trusted(self, index, root, joints, delta_h):
         """Pre-action BC only needs edge-relative pelvis position and the 29 joints."""
         return self._compare(index, root, joints, delta_h)[2]
 
-    def evaluate(self, index, s, joints, delta_h):
-        """Evaluate the post-action target one control tick after the BC target."""
-        k, valid, trusted, q_error = self._compare(index, s.root, joints, delta_h)
+    def _residuals(self, index, s, joints, delta_h):
+        k, valid, trusted, q_error, _, _ = self._compare(index, s.root, joints, delta_h)
         d = self.direction
         target = self.values[d, k] + delta_h[:, None] * self.slope[d, k]
         diff = live_features(s, s.knees, s.wrists) - target
         valid &= diff.isfinite().all(1) & q_error.isfinite().all(1)
         diff.masked_fill_(~valid[:, None], 0.)
         q_error.masked_fill_(~valid[:, None], 0.)
-        errors, score = tracking_terms(diff, q_error, self.frames[d, k], self.down, self.cfg, self.weights)
-        return ReferenceSample(valid, trusted & valid, score.masked_fill(~valid, 0.), errors.sqrt())
+        return valid, trusted & valid, diff, q_error, self.frames[d, k]
+
+    def evaluate(self, index, s, joints, delta_h):
+        """Evaluate the post-action target one control tick after the BC target."""
+        valid, trusted, diff, q_error, source = self._residuals(index, s, joints, delta_h)
+        errors, score = tracking_terms(diff, q_error, source, self.down, self.cfg, self.weights)
+        return ReferenceSample(valid, trusted, score.masked_fill(~valid, 0.), errors.sqrt())

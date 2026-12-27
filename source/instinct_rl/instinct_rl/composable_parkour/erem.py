@@ -51,7 +51,7 @@ class EremCfg:
     track_scales: tuple = (.20, .15, .30, .15, .20, .15, .45, .80, 1.)
 
 
-def tracking_terms(diff, q_error, source, down, cfg, weights):
+def tracking_terms(diff, q_error, source, down, cfg, weights, *, edge_mse=None, edge_alpha=0.):
     """Seven group mean-square errors and their normalized, weighted similarity."""
     x, z, gravity, foot, hand, knee, joint, vx, vz = cfg.track_scales
     low, high = cfg.down_cross_frames
@@ -63,9 +63,14 @@ def tracking_terms(diff, q_error, source, down, cfg, weights):
     errors = torch.stack(((sq[:, 0] + sq[:, 2]) / 2, sq[:, 3:6].mean(1), sq[:, 7:13].mean(1),
                           sq[:, 19:25].mean(1), sq[:, 25:31].mean(1), q_error.square().mean(1),
                           dv*sq[:, 1] + (1.-dv)*sq[:, 6]), 1)
+    limbs = errors[:, 2:5]  # ankles, wrists, knees
+    if edge_mse is not None:
+        # V3.1 uses the same scale for both frames, so mix before division
+        # and exponentiation. Keep the original pelvis-relative diagnostics.
+        limbs = torch.where(down[:, None], limbs, torch.lerp(limbs, edge_mse, edge_alpha))
     normalized = torch.stack((wx*sq[:, 0]/x**2 + (1.-wx)*sq[:, 2]/z**2,
-                              errors[:, 1]/gravity**2, errors[:, 2]/foot**2, errors[:, 3]/hand**2,
-                              errors[:, 4]/knee**2, errors[:, 5]/joint**2,
+                              errors[:, 1]/gravity**2, limbs[:, 0]/foot**2, limbs[:, 1]/hand**2,
+                              limbs[:, 2]/knee**2, errors[:, 5]/joint**2,
                               dv*sq[:, 1]/vx**2 + (1.-dv)*sq[:, 6]/vz**2), 1)
     score = ((-normalized).exp() * weights).sum(1).clamp(0., 1.)
     return errors, score

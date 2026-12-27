@@ -97,9 +97,11 @@ class ComposableV3EnvCfg(ComposableTransitionEnvCfg):
 
 
 class ComposableV3Env(ComposableJointEnv):
+    state_type = V3State
+
     def _make_transition(self, buf):
         robot = self.scene["robot"]
         self.amp_endpoints = torch.tensor([robot.body_names.index(name) for name in ENDPOINT_BODIES],
                                           device=self.device)
-        return V3State(buf, self.cfg, self.step_dt, self.geometry.limits,
-                       self.scene.env_origins[:, 2], robot.data, environment_options(self.cfg))
+        return self.state_type(buf, self.cfg, self.step_dt, self.geometry.limits,
+                               self.scene.env_origins[:, 2], robot.data, environment_options(self.cfg))

@@ -25,11 +25,14 @@ class V3Settings:
 class V3State(JointTransitionState):
     """The command publisher commits a decision. Only advance() moves physical time."""
 
+    metrics_type = V3Metrics
+    reference_type = V3Reference
+
     def __init__(self, buffer, cfg, dt, limits, origin_z, robot_data, joint_config):
         super().__init__(buffer, cfg, dt, limits, origin_z, robot_data, joint_config)
         self.v3 = cfg.v3
-        self.stats = V3Metrics(self.group.device, self.cfg, dt)
-        self.reference = V3Reference(buffer.cache, buffer.link_of_interests, self.v3.reference, self.down)
+        self.stats = self.metrics_type(self.group.device, self.cfg, dt)
+        self.reference = self.reference_type(buffer.cache, buffer.link_of_interests, self.v3.reference, self.down)
         self.trigger_distance = self.vx.new_tensor(self.v3.trigger_m)[self.down.long()]
         self.core_duration = self.reference.end - self.reference.start
         self.started = self.entered  # The shared support classifier uses this for a valid outward swing.
@@ -77,12 +80,21 @@ class V3State(JointTransitionState):
         self.core[ids] = self.started[ids] & ~self.recovered[ids]
         # Use the live state at k, including a newly triggered NATURAL or NEAR row.
         index = self.reference.start + self.core_ticks
-        trusted = self.reference.trusted(index, self.root, self.robot_data.joint_pos, self.buffer.terrain.delta_h)
+        trusted = self._trusted(index)
         walk = ~self.core[ids] & self.reliable[ids] & ~self.done[ids]
         self.keep[ids, 0] = walk.float()
         self.keep[ids, 1] = (self.core[ids] & trusted[ids] & (index[ids] < self.reference.end[ids])).float()
         self.amp_gate[ids] = walk.float()
         # amp_progress is one throughout V3. In particular, stand/retreat have no progress gate.
+
+    def _trusted(self, index):
+        return self.reference.trusted(index, self.root, self.robot_data.joint_pos, self.buffer.terrain.delta_h)
+
+    def _failure(self, core, recover, fall, wrong):
+        return fall | wrong
+
+    def _record_outcome(self, s, core, tracked, ref, recover, finish, completed, fall, wrong):
+        """Optional diagnostics before Isaac resets the outgoing episode."""
 
     def advance(self, s, top, heading, measured, command, regularizers):
         """Score the outgoing decision exactly once, before automatic resets."""
@@ -102,7 +114,7 @@ class V3State(JointTransitionState):
         self.landing_time.copy_(torch.where(arrival, self.tick.float(), self.landing_time))
         fall = s.body_force >= self.cfg.body_contact_n
         wrong = self._wrong_edge(s)
-        failed = fall | wrong
+        failed = self._failure(core, recover, fall, wrong)
         recover &= core & ~failed
         self.recovered.copy_(post | recover)
         self.core.copy_(core & ~recover)
@@ -144,6 +156,7 @@ class V3State(JointTransitionState):
             recover=self.v3.recover_bonus * recover,
             failure=self.v3.failure_penalty * failed,
         ))
+        self._record_outcome(s, core, tracked, ref, recover, finish, completed, fall, wrong)
         self.stats.record(self, core, post, tracked, ref.errors, completed, fall, wrong, timeout,
                           unintended, command, error_xy, error_yaw, response, direction)
         self.commands.update()

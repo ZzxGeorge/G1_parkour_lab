@@ -34,8 +34,13 @@ def configure_joint(cfg, agent, resume_path=None):
     """
     algo = agent.algorithm
     v3 = hasattr(cfg, "v3")
-    name = "Stage 3 V3" if v3 else "Stage 3 Joint"
-    version = "stage3_v3_version" if v3 else "stage3_joint_version"
+    v31 = v3 and hasattr(cfg.v3, "up_early_entry")
+    if v31:
+        name, version = "Stage 3 V3.1", "stage3_v31_version"
+    elif v3:
+        name, version = "Stage 3 V3", "stage3_v3_version"
+    else:
+        name, version = "Stage 3 Joint", "stage3_joint_version"
     if resume_path is not None:
         state = torch.load(resume_path, map_location="cpu", weights_only=True, mmap=True)
         if state.get(version) != 1:
@@ -57,7 +62,11 @@ def configure_joint(cfg, agent, resume_path=None):
             algo.fusion_checkpoint = None
     cfg.fusion_rewards = state["fusion_contract"]["rewards"] if cfg.fusion_loco_rewards_enabled else {}
     cfg.scene.motion_reference.motion_buffers["mirror"].group_fractions = tuple(cfg.group_fractions)
-    if v3:
+    if v31:
+        # Bind both entry parameters after Hydra and any saved settings have been applied.
+        cfg.v3.configure_entry()
+        cfg.run_name = "Stage3V31_995D"
+    elif v3:
         cfg.run_name = "Stage3V3_995D"
     else:
         cfg.run_name = "Joint995D_EREM" if cfg.erem.enabled else "Joint995D_V2"
