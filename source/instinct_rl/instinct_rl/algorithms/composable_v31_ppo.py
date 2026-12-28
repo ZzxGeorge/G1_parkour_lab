@@ -45,9 +45,8 @@ class ComposableV31PPO(ComposableV3PPO):
         ids = self.rows[UP]
         duration = self.stage.core_duration.to(self.device)
         steps = int(duration[ids].max()) if len(ids) else 1
-        self.replay = SuccessfulMotionReplay(self.replay_capacity, ids, steps)
-        if not self.in_critic_warmup or not self.replay_collect_during_warmup:
-            self.replay.freeze()
+        collect = self.in_critic_warmup and self.replay_collect_during_warmup
+        self.replay = SuccessfulMotionReplay(self.replay_capacity, ids, steps, frozen=not collect)
 
     @torch.no_grad()
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):

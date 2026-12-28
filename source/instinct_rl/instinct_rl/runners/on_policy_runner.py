@@ -498,12 +498,14 @@ class OnPolicyRunner:
         )
         torch.save(run_state_dict, path)
 
-    def load(self, path):
+    def load(self, path, *, finetune_from_v31=False):
         """Load training state dict from file. Will not happen if in multi-process and not rank 0."""
         if self.is_mp_rank_other_process():
             return
 
-        loaded_dict = torch.load(path, weights_only=True)
+        loaded_dict = torch.load(path, weights_only=True, map_location="cpu" if finetune_from_v31 else None)
+        if finetune_from_v31:
+            loaded_dict = self.alg.import_v31(loaded_dict, path)
         if self.cfg.get("ckpt_manipulator", False):
             # suppose to be a string specifying which function to use
             print("\033[1;36m Warning: using a hacky way to load the model. \033[0m")

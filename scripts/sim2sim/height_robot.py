@@ -16,11 +16,15 @@ _X, _Y = np.meshgrid(np.arange(-15, 16) * .1, np.arange(-8, 9) * .1, indexing="x
 _GRID = np.column_stack((_X.ravel(), _Y.ravel()))
 
 
-def build_height_model(friction=.6):
+def build_height_model(friction=.6, *, flat=False, length=3., width=3., center=(0., 0.)):
     spec = build_spec(friction=friction)
+    if flat:
+        return spec.compile()
+    if not np.isfinite((length, width, *center)).all() or min(length, width) <= 0.:
+        raise ValueError("Platform dimensions must be finite and positive and its center finite.")
     half = PLATFORM_HEIGHT / 2
     spec.worldbody.add_geom(
-        name="platform", type=mj.mjtGeom.mjGEOM_BOX, pos=[0., 0., half], size=[1.5, 1.5, half],
+        name="platform", type=mj.mjtGeom.mjGEOM_BOX, pos=[*center, half], size=[length/2, width/2, half],
         friction=[friction, .005, .0001], rgba=[.64, .44, .24, 1.],
     )
     return spec.compile()
@@ -31,23 +35,33 @@ class HeightG1(G1):
     # Keep simulating even after a fall until the operator resets.
     stop_on_fall = False
 
-    def __init__(self, model, spawn="ground"):
+    def __init__(self, model, spawn="ground", *, spawn_yaw_deg=0.):
         self.spawn = spawn
-        self.box = model.geom("platform").id
+        self.spawn_yaw = np.deg2rad(spawn_yaw_deg)
+        box = mj.mj_name2id(model, mj.mjtObj.mjOBJ_GEOM, "platform")
+        self.box = None if box == -1 else box
+        if self.box is None:
+            self.scene_label = "Flat"
+        else:
+            length, width = model.geom_size[self.box, :2] * 2
+            self.scene_label = f"Box {length:g} x {width:g} m"
         self.history = [np.empty((frames, dim), np.float32) for _, dim, frames in STUDENT_TERMS[2:]]
         super().__init__(model)  # calls reset after setting up the joint and body indices
 
     def reset(self, spawn=None):
         if spawn is not None:
             self.spawn = spawn
-        center, half = self.model.geom_pos[self.box], self.model.geom_size[self.box]
-        if self.spawn == "ground":
-            position = (center[0] - half[0] - APPROACH, center[1], INITIAL_Z)
-        elif self.spawn == "platform":
-            position = (center[0], center[1], center[2] + half[2] + INITIAL_Z)
+        if self.box is None and self.spawn == "flat":
+            position = (0., 0., INITIAL_Z)
+        elif self.box is not None and self.spawn in ("ground", "platform"):
+            center, half = self.model.geom_pos[self.box], self.model.geom_size[self.box]
+            if self.spawn == "ground":
+                position = (center[0] - half[0] - APPROACH, center[1], INITIAL_Z)
+            else:
+                position = (center[0], center[1], center[2] + half[2] + INITIAL_Z)
         else:
-            raise ValueError(f"Unknown spawn: {self.spawn}")
-        super().reset(position)
+            raise ValueError(f"Spawn {self.spawn} is incompatible with {self.scene_label}.")
+        super().reset(position, yaw=self.spawn_yaw)
         for history, value in zip(self.history, self.proprioception(), strict=True):
             history[:] = value  # prefill all five frames, including the zero action
 
@@ -55,6 +69,9 @@ class HeightG1(G1):
         """Vertical rays against just the plane and axis-aligned collision box."""
         d = self.data
         origin = d.xpos[self.torso]
+        if self.box is None:
+            height = origin[2] - d.geom_xpos[self.ground, 2] - .5
+            return np.full(len(_GRID), np.clip(height, -1., 1.))
         forward = d.xmat[self.torso].reshape(3, 3)[:, 0]
         yaw = np.arctan2(forward[1], forward[0])
         c, s = np.cos(yaw), np.sin(yaw)

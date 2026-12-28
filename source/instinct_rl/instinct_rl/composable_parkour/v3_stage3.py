@@ -96,6 +96,9 @@ class V3State(JointTransitionState):
     def _record_outcome(self, s, core, tracked, ref, recover, finish, completed, fall, wrong):
         """Optional diagnostics before Isaac resets the outgoing episode."""
 
+    def _record_locomotion(self, command, error_xy, error_yaw, signals, fall):
+        """Optional diagnostics with the command used for this physics step."""
+
     def advance(self, s, top, heading, measured, command, regularizers):
         """Score the outgoing decision exactly once, before automatic resets."""
         # Snapshot the action's mode. _transfer also latches physical milestones
@@ -146,6 +149,7 @@ class V3State(JointTransitionState):
         fusion, signals = self.walk(self.support_z, self.tick == 1, self.reliable.float(), gate_bonuses=True)
         self.gait.record(self.loco & (self.loco_type != EDGE), command, error_xy, error_yaw, signals,
                          self.done, fall)
+        self._record_locomotion(command, error_xy, error_yaw, signals, fall)
         w = self.cfg.rewards
         self._record_reward(dict(
             fusion_control=(.70 * self.dt * fusion).masked_fill(core, 0.),

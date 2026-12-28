@@ -87,7 +87,7 @@ def run_headless(robot, policy, command, seconds, warmup):
     return 0
 
 
-def run_player(parser, *, title, experiments, policy_loader, robot_factory):
+def run_player(parser, *, title, experiments, policy_loader, robot_factory, headless_runner=None):
     """Both players use the same menu, command ranges, graphical controls and headless loop."""
     parser.add_argument("--checkpoint", type=Path, help="Native model_N.pt or one run directory. Omit for a menu.")
     parser.add_argument("--speed", type=float, default=.5, help="Initial X/Y command limits in m/s (default 0.5).")
@@ -105,23 +105,26 @@ def run_player(parser, *, title, experiments, policy_loader, robot_factory):
     if not (np.isfinite(seconds) and seconds > 0. and np.isfinite(warmup) and warmup >= 0.):
         parser.error("Use finite --seconds > 0 and --warmup >= 0.")
     vx, vy, wz = args.command or (0., 0., 0.)
-    if not (-MAX_REVERSE <= vx <= MAX_LIMITS[0] and abs(vy) <= MAX_LIMITS[1] and abs(wz) <= MAX_LIMITS[2]):
-        parser.error("Command outside limits: vx [-0.7,1.5], vy +/-0.7, wz +/-1.57.")
     command = np.array([vx, vy, wz], dtype=np.float32)
     if args.headless:
         os.environ["MUJOCO_GL"] = "disable"
     try:
         torch.set_num_threads(1)
-        keyboard = Keyboard(args.speed, args.yaw_rate, spawn=getattr(args, "spawn", None))
         path = select_checkpoint(args.checkpoint, experiments=experiments, title=title)
         print(f"Checkpoint: {path}", flush=True)
         policy = policy_loader(path)
+        max_forward = getattr(policy, "max_forward", MAX_LIMITS[0])
+        if not (-MAX_REVERSE <= vx <= max_forward and abs(vy) <= MAX_LIMITS[1] and abs(wz) <= MAX_LIMITS[2]):
+            parser.error(f"Command outside limits: vx [-0.7,{max_forward}], vy +/-0.7, wz +/-1.57.")
+        keyboard = Keyboard(args.speed, args.yaw_rate, spawn=getattr(args, "spawn", None), max_forward=max_forward)
+        if args.headless and headless_runner is not None:
+            return headless_runner(args, path, policy, command, seconds, warmup)
         robot = robot_factory(args)
         if args.headless:
             return run_headless(robot, policy, command, seconds, warmup)
         from .viewer import run_viewer
         print("Hold W/S, A/D, Q/E. L speed limits, Space stop, P pause, R reset, Esc quit.")
-        if keyboard.spawn is not None:
+        if keyboard.spawn in ("ground", "platform"):
             print("G reset on ground, T reset on platform. No automatic reset or fall stop.")
         run_viewer(robot, policy, keyboard, title=title)
         return 0

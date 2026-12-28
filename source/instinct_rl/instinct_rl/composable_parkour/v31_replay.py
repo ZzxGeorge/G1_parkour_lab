@@ -8,14 +8,17 @@ from .height_stage2 import STUDENT_DIM
 class SuccessfulMotionReplay:
     """Store raw student observations and deterministic Stage 2 labels on the training device."""
 
-    def __init__(self, capacity, up_ids, max_steps):
+    def __init__(self, capacity, up_ids, max_steps, *, frozen=False):
         self.up_ids = up_ids
         self.max_steps = int(max_steps)
         self.data = torch.empty(capacity, STUDENT_DIM + 29, device=up_ids.device)
         self.ticks = torch.empty(capacity, dtype=torch.long, device=up_ids.device)
         self.size = self.cursor = self.successful_episodes = 0
         self._order = None
-        self._start_collection()
+        if frozen:
+            self.freeze()  # Post-warmup runs never need per-environment trajectory storage.
+        else:
+            self._start_collection()
 
     def _start_collection(self):
         self.frozen = False

@@ -128,9 +128,9 @@ class G1:
         self.last_action = np.zeros(N_DOF, dtype=np.float32)
         self.reset()
 
-    def reset(self, position=(0., 0., INITIAL_Z)):
+    def reset(self, position=(0., 0., INITIAL_Z), *, yaw=0.):
         mj.mj_resetData(self.model, self.data)
-        self.data.qpos[self.root_q:self.root_q+7] = (*position, 1., 0., 0., 0.)
+        self.data.qpos[self.root_q:self.root_q+7] = (*position, np.cos(yaw/2), 0., 0., np.sin(yaw/2))
         self.data.qpos[self.q] = DEFAULT_Q
         self.data.ctrl[self.drives] = DEFAULT_Q
         self.last_action.fill(0.)

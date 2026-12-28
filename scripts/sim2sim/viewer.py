@@ -111,7 +111,7 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
     if keyboard.spawn is not None:
         # A visual reference for manual quarter turns. Never feed it into the student.
         heading = np.degrees(np.arctan2(robot.rotation[1, 0], robot.rotation[0, 0]))
-        status += f"    Heading {heading:+.1f} deg"
+        status += f"    Heading {heading:+.1f} deg    {robot.scene_label}"
     x, y, yaw = keyboard.limits
     info = (f"G1    {status}    {robot.data.time:.1f} s\n"
             f"Limits    X {x:.2f}    Y {y:.2f}    Z yaw {yaw:.2f}\n"
@@ -120,7 +120,7 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
             f"Actual  (blue)      {measured[0]:+.2f}    {measured[1]:+.2f}    {measured[2]:+.2f}")
     help_text = ("W/S forward/back    A/D strafe    Q/E turn    1/2/3 presets\n"
                  "L limits    Space stop    P pause    R reset    Esc quit")
-    if keyboard.spawn is not None:
+    if keyboard.spawn in ("ground", "platform"):
         help_text += f"\nG ground    T platform    Reset location: {keyboard.spawn}"
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPLEFT, rect, info, "", context)
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_BOTTOMLEFT, rect, help_text, "", context)

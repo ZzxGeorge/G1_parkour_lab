@@ -18,11 +18,12 @@ class AmpVelocityCommand(UniformVelocityCommand):
     """Sample once per event. The command is final even on the first reset observation."""
 
     tracking_ranges = COMMAND_RANGES
+    group_names = GROUPS
 
     def __init__(self, cfg, env):
         super().__init__(cfg, env)
         probabilities = cfg.group_probabilities
-        if (len(probabilities) != len(GROUPS) or min(probabilities) < 0
+        if (len(probabilities) != len(self.group_names) or min(probabilities) < 0
                 or not math.isclose(sum(probabilities), 1.0) or probabilities[0] != cfg.rel_standing_envs
                 or cfg.heading_command or cfg.rel_heading_envs):
             raise ValueError("Expected one categorical velocity draw without heading or extra standing draws.")
@@ -130,7 +131,7 @@ class AmpVelocityCommand(UniformVelocityCommand):
         for i, cause in enumerate(("reset", "timed"), start=1):
             mask = events == i
             stats[cause + "_count"] = mask.sum().float()
-            for index, name in enumerate(GROUPS):
+            for index, name in enumerate(self.group_names):
                 stats[f"{cause}/{name}"] = (mask & (groups == index)).sum().float()
         x, y, yaw = commands.unbind(-1)
         still = (x == 0) & (y == 0)

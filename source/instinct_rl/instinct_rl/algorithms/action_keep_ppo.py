@@ -18,7 +18,8 @@ class ActionKeepStorage(RolloutStorage):
 
     def get_minibatch_from_selection(self, T_select, B_select):
         batch = super().get_minibatch_from_selection(T_select, B_select)
-        return SimpleNamespace(**batch._asdict(), env_ids=B_select, keep_actions=self.keep_actions[T_select, B_select],
+        return SimpleNamespace(**batch._asdict(), env_ids=B_select, time_ids=T_select,
+                               keep_actions=self.keep_actions[T_select, B_select],
                                keep_weights=self.keep_weights[T_select, B_select])
 
 

@@ -139,7 +139,7 @@ def platform_plan(command, edge, yaw):
     return torch.where(edge[:, None], safe, local)
 
 
-def platform_command(plan, xy, yaw, remaining, margin, edge):
+def platform_command(plan, xy, yaw, remaining, margin, edge, forward_limit=1.5):
     """Keep the requested trajectory inside the 3x3 top and reproject through the live heading."""
     # The platform occupies local x in [-3,0] and y in [-1.5,1.5].
     x, y = xy.unbind(1)
@@ -154,5 +154,5 @@ def platform_command(plan, xy, yaw, remaining, margin, edge):
     c, s = yaw.cos(), yaw.sin()
     bx, by = c * nx + s * ny, c * ny - s * nx
     # Scale both components together so a lateral cap cannot turn a tangent into a crossing.
-    scale = torch.maximum(torch.maximum(-bx, by.abs()) / .7, bx / 1.5).clamp_min(1.)
+    scale = torch.maximum(torch.maximum(-bx, by.abs()) / .7, bx / forward_limit).clamp_min(1.)
     return torch.stack((bx / scale, by / scale, wz), 1)

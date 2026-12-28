@@ -60,13 +60,16 @@ class V31Metrics(V3Metrics):
             stage.started, hand, knee, foot, hand & (k >= h), knee & (f >= k), foot & post,
             core_timeout, post, support, response, support & response, post & fall, post & wrong & ~fall,
         ), dim=1)
-        ended = stage.up & stage.started & stage.commands.requires_cross & stage.done
+        ended = stage.started & stage.commands.requires_cross & stage.done
         cohort = (self.sources == stage.source) & ended
-        self.up_counts.add_(cohort.float() @ events.float())
+        self._record_events(stage, cohort, events.float())
 
         valid = stage.up & tracked
         self.edge[0].add_(valid.sum())
         self.edge[1:].add_(ref.edge_errors.masked_fill(~valid[:, None], 0.).sum(0))
+
+    def _record_events(self, stage, cohort, events):
+        self.up_counts.add_((cohort & stage.up).float() @ events)
 
     @torch.no_grad()
     def finish_rollout(self, warmup):

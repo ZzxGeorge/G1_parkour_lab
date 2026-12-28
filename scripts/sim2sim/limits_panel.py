@@ -3,8 +3,6 @@
 import glfw
 import mujoco as mj
 
-from .keyboard import MAX_LIMITS
-
 
 WIDTH, HEIGHT = 380, 394
 _LEFT, _RIGHT = 24, WIDTH - 24
@@ -80,7 +78,7 @@ class LimitsPanel:
     def _move(self, window, x, y):
         if self.drag is not None:
             fraction = (x - _LEFT) / (_RIGHT - _LEFT)
-            self.keyboard.set_limit(self.drag, MAX_LIMITS[self.drag] * fraction)
+            self.keyboard.set_limit(self.drag, self.keyboard.max_limits[self.drag] * fraction)
 
     def _scroll(self, window, dx, dy):
         _, y = glfw.get_cursor_pos(window)
@@ -118,7 +116,8 @@ class LimitsPanel:
         box(0, 0, WIDTH, HEIGHT, _BG)
         box(16, 14, 150, 30, _BG, "COMMAND LIMITS")
         box(*_RESTORE, _SURFACE, "Restore")
-        for (name, keys, unit, color), y, value, maximum in zip(_ROWS, _TRACKS, self.keyboard.limits, MAX_LIMITS):
+        for (name, keys, unit, color), y, value, maximum in zip(
+                _ROWS, _TRACKS, self.keyboard.limits, self.keyboard.max_limits):
             box(_LEFT, y - 50, _RIGHT - _LEFT, 1, _SURFACE)
             box(_LEFT, y - 37, 46, 23, _SURFACE, keys, color)
             box(_LEFT + 50, y - 37, 148, 23, _BG, name)

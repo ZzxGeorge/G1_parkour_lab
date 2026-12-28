@@ -116,7 +116,7 @@ class TransitionVelocity(ComposableVelocity):
         stage = self.stage
         surface = stage.loco_type[ids]
         plan = platform_command(self.plan[ids], stage.xy[ids], stage.heading[ids], self.time_left[ids],
-                                stage.cfg.platform_margin, surface == EDGE)
+                                stage.cfg.platform_margin, surface == EDGE, self.tracking_ranges[0][1])
         loco = torch.where((surface == GROUND)[:, None], self.vel_command_b[ids], plan)
         self.vel_command_b[ids] = torch.where(stage.loco[ids, None], loco, stage.skill_command()[ids])
 

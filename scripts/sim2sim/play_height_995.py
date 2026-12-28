@@ -1,4 +1,4 @@
-"""Drive a Stage 2, Stage 3A, Joint, V3 or V3.1 policy on a fixed 3 m platform in MuJoCo."""
+"""Drive and compare Composable 995D policies on flat ground and rectangular platforms."""
 
 import argparse
 from pathlib import Path
@@ -8,28 +8,49 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "sim2sim"
 
-from .play_mujoco import run_player
+from .play_mujoco import run_headless, run_player
 from .policy import load_height_policy
 
 
 EXPERIMENTS = ("g1_composable_height_dagger_995d", "g1_composable_transition_ppo_995d",
                "g1_composable_transition_joint_ppo_995d", "g1_composable_stage3_v3_ppo_995d",
-               "g1_composable_stage3_v31_ppo_995d")
+               "g1_composable_stage3_v31_ppo_995d", "g1_composable_stage3_v32_ppo_995d")
 
 
-def make_robot(args):
+def make_robot(args, *, size=None):
     # Defer MuJoCo until the shared launcher has selected the headless GL backend.
     from .height_robot import HeightG1, build_height_model
 
-    return HeightG1(build_height_model(friction=args.friction), spawn=args.spawn)
+    if not args.headless and (args.suite or args.output):
+        raise ValueError("--suite and --output require --headless.")
+    length, width = size or (args.platform_length, args.platform_width)
+    model = build_height_model(friction=args.friction, flat=args.spawn == "flat",
+                               length=length, width=width, center=args.platform_center)
+    robot = HeightG1(model, spawn=args.spawn, spawn_yaw_deg=args.spawn_yaw_deg)
+    print(f"{robot.scene_label}    spawn={robot.spawn}    yaw={args.spawn_yaw_deg:g} deg")
+    return robot
+
+
+def play_headless(args, path, policy, command, seconds, warmup):
+    if not args.suite and not args.output:
+        return run_headless(make_robot(args), policy, command, seconds, warmup)
+    from .height_eval import evaluate
+    return evaluate(args, path, policy, make_robot, command, seconds, warmup)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--spawn", choices=("ground", "platform"), default="ground",
-                        help="Start facing the entrance from 2.5 m away, or on top at the center.")
-    return run_player(parser, title="Stage 2 / 3A / Joint / V3 / V3.1 | Height 995D", experiments=EXPERIMENTS,
-                      policy_loader=load_height_policy, robot_factory=make_robot)
+    parser.add_argument("--spawn", choices=("flat", "ground", "platform"), default="ground",
+                        help="No box, 2.5 m before its -X edge, or on top at the center.")
+    parser.add_argument("--platform-length", type=float, default=3., help="Box extent along world X (m).")
+    parser.add_argument("--platform-width", type=float, default=3., help="Box extent along world Y (m).")
+    parser.add_argument("--platform-center", type=float, nargs=2, default=(0., 0.), metavar=("X", "Y"))
+    parser.add_argument("--spawn-yaw-deg", type=float, default=0., help="Initial yaw, +90 faces world +Y.")
+    parser.add_argument("--suite", choices=("flat", "platforms"),
+                        help="Headless comparison. Seven flat commands or six platform sizes.")
+    parser.add_argument("--output", type=Path, help="Save headless trial metrics and command schedules as JSON.")
+    return run_player(parser, title="Stage 2 / 3A / Joint / V3 / V3.1 / V3.2 | Height 995D", experiments=EXPERIMENTS,
+                      policy_loader=load_height_policy, robot_factory=make_robot, headless_runner=play_headless)
 
 
 if __name__ == "__main__":

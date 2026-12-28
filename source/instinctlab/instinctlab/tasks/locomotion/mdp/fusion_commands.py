@@ -70,7 +70,11 @@ class FusionVelocityCommand(AmpVelocityCommand):
                           torch.where(r[:, 0] < p_low + p_anchor, anchor, anchor + (hi - anchor) * r[:, 1]))
         ordinary = self.vel_command_b[env_ids]
         group = self.group[env_ids]
-        ordinary = torch.where((group >= 5)[:, None], ordinary.sign() * mag[:, None], ordinary)
+        directional = (group == 5) | (group == 6) | (group == 7)
+        ordinary = torch.where(directional[:, None], ordinary.sign() * mag[:, None], ordinary)
+        self._apply_sequence(env_ids, ordinary, group, reset, r)
+
+    def _apply_sequence(self, env_ids, ordinary, group, reset, r):
         if self.cfg.sequence_fraction == 0.0:
             self.vel_command_b[env_ids] = ordinary
             return
@@ -88,7 +92,7 @@ class FusionVelocityCommand(AmpVelocityCommand):
         # and its ordinary hold time until the next genuine episode reset.
         stage = stage.clamp_max(4)
         kind = self._plans[seq, stage]
-        kind = torch.where(mirror & (kind >= 6), 13 - kind, kind)
+        kind = torch.where(mirror & ((kind == 6) | (kind == 7)), 13 - kind, kind)
         low, high = self._durations[seq, stage].unbind(-1)
         count = low + (r[:, 5] * (high - low + 1)).long()
         self.duration_steps[env_ids] = torch.where(active, count, 0)
