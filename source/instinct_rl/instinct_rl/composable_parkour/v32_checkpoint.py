@@ -1,4 +1,4 @@
-"""Bind the V3.2 scene before gym.make and migrate only reusable V3.1 state."""
+"""Bind the V3.2/V3.2.1 scene before gym.make, then migrate reusable state."""
 
 from pathlib import Path
 
@@ -14,55 +14,69 @@ def sync_scene(cfg):
     cfg.episode_length_s = max(cfg.v3.ground_timeout_s, loco, max(up, down) + cfg.transition.turn_s)
 
 
-def check_source(state):
-    if state.get("stage3_v31_version") != 1:
-        raise ValueError("--finetune_from_v31 requires a complete Stage 3 V3.1 checkpoint.")
+def check_source(state, version="v31"):
+    name = {"v31": "V3.1", "v32": "V3.2"}[version]
+    if state.get(f"stage3_{version}_version") != 1:
+        raise ValueError(f"--finetune_from_{version} requires a complete Stage 3 {name} checkpoint.")
     warm = state.get("critic_warmup_state", {})
     pool = state.get("successful_motion_replay") or {}
     ticks, data = pool.get("ticks"), pool.get("data")
     if (not warm or warm["completed"] != warm["iterations"] or not pool.get("frozen")
             or ticks is None or not len(ticks) or data is None or data.shape != (len(ticks), STUDENT_DIM + 29)
             or pool.get("successful_episodes", 0) < 1):
-        raise ValueError("Select a complete post-warmup V3.1 checkpoint with nonempty frozen successful replay.")
+        raise ValueError(f"Select a complete post-warmup {name} checkpoint with nonempty frozen successful replay.")
     required = ("model_state_dict", "optimizer_state_dict", "policy_normalizer_state_dict",
                 "critic_normalizer_state_dict", "action_keep_reference", "fusion_contract", "fusion_teacher",
                 "fusion_discriminator", "fusion_disc_optimizer", "transition_state", "joint_config", "iter")
     missing = [name for name in required if state.get(name) is None]
     if missing:
-        raise ValueError(f"Incomplete V3.1 checkpoint, missing {missing}")
+        raise ValueError(f"Incomplete {name} checkpoint, missing {missing}")
 
 
-def _skill_options(options, overrides):
+def _inherit(cfg, algo, saved, overrides, previous):
     # Hydra has already applied explicit settings to cfg. Keep them even if
-    # they equal a default, and never import V3.1's group split or LOCO settings.
+    # they equal a default. The two transfers replace different distributions.
     skip = {arg.split("=", 1)[0].lstrip("+") for arg in overrides}
-    skip.update("env.transition." + key for key in (
-        "loco_fractions", "timeout_s", "edge_start", "platform_hold_s", "platform_margin"))
-    skip.update(("env.v3.ground_timeout_s", "env.v3.loco", "env.v3.walk_bc"))
+    if previous == "v31":
+        skip.update("env.transition." + key for key in (
+            "loco_fractions", "timeout_s", "edge_start", "platform_hold_s", "platform_margin"))
+        skip.update(("env.group_fractions", "env.v3.ground_timeout_s", "env.v3.loco", "env.v3.walk_bc"))
+    else:
+        # The six-entry tuple and fixed pivot speed are obsolete in V3.2.1.
+        skip.update(("env.v3.commands.core_probs", "env.v3.commands.yaw_rps"))
 
     def selected(values, path):
         return {k: selected(v, path + k + ".") if isinstance(v, dict) else v
                 for k, v in values.items() if path + k not in skip}
 
-    return selected({k: options[k] for k in ("transition", "v3", "gait")}, "env.")
+    _restore(cfg, selected(saved["env"], "env."))
+    if previous == "v32":
+        _restore(algo, selected(saved["algorithm"], "agent.algorithm."))
+    # The ring cursor and allocation belong to the source dataset.
+    algo.replay_capacity = saved["algorithm"]["replay_capacity"]
 
 
 def configure_v32(cfg, agent, *, source=None, resume=None, overrides=()):
+    _configure(cfg, agent, source, resume, overrides, "v31", "v32", "V3.2")
+
+
+def configure_v321(cfg, agent, *, source=None, resume=None, overrides=()):
+    _configure(cfg, agent, source, resume, overrides, "v32", "v321", "V3.2.1")
+
+
+def _configure(cfg, agent, source, resume, overrides, previous, current, name):
     """The source path is required only at migration. Resume is self-contained except for the manifest."""
     if bool(source) == bool(resume):
-        raise ValueError("Choose --finetune_from_v31 for a new V3.2 run or --resume for a V3.2 checkpoint.")
+        raise ValueError(f"Choose --finetune_from_{previous} for a new {name} run or --resume for a {name} checkpoint.")
     path = Path(source or resume).expanduser().resolve()
     state = torch.load(path, map_location="cpu", mmap=True, weights_only=True)
     algo = agent.algorithm
     if source:
-        check_source(state)
-        saved = state["joint_config"]
-        _restore(cfg, _skill_options(saved["env"], overrides))
-        # The ring cursor and allocation belong to the source dataset.
-        algo.replay_capacity = saved["algorithm"]["replay_capacity"]
+        check_source(state, previous)
+        _inherit(cfg, algo, state["joint_config"], overrides, previous)
     else:
-        if state.get("stage3_v32_version") != 1:
-            raise ValueError("V3.2 resume needs a V3.2 checkpoint. Use --finetune_from_v31 for V3.1.")
+        if state.get(f"stage3_{current}_version") != 1:
+            raise ValueError(f"{name} resume needs a {name} checkpoint. Use --finetune_from_{previous} to migrate.")
         saved = state["joint_config"]
         _restore(cfg, saved["env"])
         _restore(algo, saved["algorithm"])
@@ -72,12 +86,20 @@ def configure_v32(cfg, agent, *, source=None, resume=None, overrides=()):
     cfg.fusion_rewards = state["fusion_contract"]["rewards"]
     cfg.v3.configure_entry()
     sync_scene(cfg)
-    print(f"[V3.2] {'fine-tune' if source else 'resume'} {path} (iteration {state['iter']})")
+    print(f"[{name}] {'fine-tune' if source else 'resume'} {path} (iteration {state['iter']})")
 
 
 def migrate_v31(state, path, alg):
+    return _migrate(state, path, alg, "v31", "v32")
+
+
+def migrate_v32(state, path, alg):
+    return _migrate(state, path, alg, "v32", "v321")
+
+
+def _migrate(state, path, alg, previous, current):
     """Translate the header and run-local state without cloning large model or replay tensors."""
-    check_source(state)
+    check_source(state, previous)
     # A fresh stage supplies empty windows, current window size and new row assignments.
     transition = alg.stage.state_dict()
     saved = state["transition_state"]
@@ -94,10 +116,11 @@ def migrate_v31(state, path, alg):
     options = {name: getattr(alg, name) for name in alg.switches}
     options["replay_capacity"] = state["joint_config"]["algorithm"]["replay_capacity"]
     header = dict(state)
-    del header["stage3_v31_version"]
+    del header[f"stage3_{previous}_version"]
+    header[f"stage3_{current}_version"] = 1
+    header[f"{previous}_source"] = {"path": str(Path(path).expanduser().resolve()), "iteration": state["iter"]}
     header.update(
-        stage3_v32_version=1, iter=0,
-        v31_source={"path": str(Path(path).expanduser().resolve()), "iteration": state["iter"]},
+        iter=0,
         joint_config={"env": alg.stage.joint_config, "algorithm": options},
         transition_state=transition, transition_selection={"best_min": 0., "flat_baseline": None},
         best_balanced=0.,

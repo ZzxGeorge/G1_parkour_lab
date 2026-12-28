@@ -48,7 +48,7 @@ class HeightG1(G1):
         self.history = [np.empty((frames, dim), np.float32) for _, dim, frames in STUDENT_TERMS[2:]]
         super().__init__(model)  # calls reset after setting up the joint and body indices
 
-    def reset(self, spawn=None):
+    def reset(self, spawn=None, *, start_xy=None, start_yaw=None):
         if spawn is not None:
             self.spawn = spawn
         if self.box is None and self.spawn == "flat":
@@ -61,7 +61,9 @@ class HeightG1(G1):
                 position = (center[0], center[1], center[2] + half[2] + INITIAL_Z)
         else:
             raise ValueError(f"Spawn {self.spawn} is incompatible with {self.scene_label}.")
-        super().reset(position, yaw=self.spawn_yaw)
+        if start_xy is not None:
+            position = (*start_xy, position[2])
+        super().reset(position, yaw=self.spawn_yaw if start_yaw is None else start_yaw)
         for history, value in zip(self.history, self.proprioception(), strict=True):
             history[:] = value  # prefill all five frames, including the zero action
 

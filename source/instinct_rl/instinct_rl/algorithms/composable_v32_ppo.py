@@ -11,6 +11,7 @@ from .composable_v31_ppo import ComposableV31PPO
 class ComposableV32PPO(ComposableV31PPO):
     checkpoint_key = "stage3_v32_version"
     checkpoint_name = "Stage 3 V3.2"
+    source_fields = ("v31_source",)
     switches = ComposableV31PPO.switches + ("learning_rate",)
 
     def init_storage(self, *args, **kwargs):
@@ -20,7 +21,8 @@ class ComposableV32PPO(ComposableV31PPO):
         self.walk_scene = torch.zeros_like(self.core_source, dtype=torch.long)
         self.scene_ids = torch.arange(len(SCENES), device=self.device)
         self.walk_totals = torch.zeros(3, len(SCENES), device=self.device)
-        self.v31_source = None
+        for key in self.source_fields:
+            setattr(self, key, None)
 
     @torch.no_grad()
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
@@ -63,14 +65,18 @@ class ComposableV32PPO(ComposableV31PPO):
         return migrate_v31(state, path, self)
 
     def state_dict(self):
-        return dict(super().state_dict(), v31_source=self.v31_source)
+        saved = super().state_dict()
+        saved.update({key: getattr(self, key) for key in self.source_fields})
+        return saved
 
     def load_state_dict(self, state_dict):
         super().load_state_dict(state_dict)
-        self.v31_source = state_dict["v31_source"]
+        for key in self.source_fields:
+            setattr(self, key, state_dict.get(key))
         counts = tuple(map(len, self.rows))
         levels = self.stage.stats.levels.tolist()
         replay = (f"{self.replay.size}/{self.replay_capacity}, frozen={self.replay.frozen}"
                   if self.replay is not None else "disabled")
-        print(f"[V3.2] V3.1 source={self.v31_source}, LOCO/UP/DOWN={counts}, lr={self.learning_rate:g}, "
+        source = self.source_fields[-1]
+        print(f"[{self.checkpoint_name}] {source}={getattr(self, source)}, LOCO/UP/DOWN={counts}, lr={self.learning_rate:g}, "
               f"warmup={self.in_critic_warmup}, levels={levels}, replay={replay}")

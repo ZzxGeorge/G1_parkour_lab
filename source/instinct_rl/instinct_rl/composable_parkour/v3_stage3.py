@@ -27,6 +27,7 @@ class V3State(JointTransitionState):
 
     metrics_type = V3Metrics
     reference_type = V3Reference
+    commands_type = V3Commands
 
     def __init__(self, buffer, cfg, dt, limits, origin_z, robot_data, joint_config):
         super().__init__(buffer, cfg, dt, limits, origin_z, robot_data, joint_config)
@@ -44,7 +45,7 @@ class V3State(JointTransitionState):
         self.entry_command = self.vx.new_zeros(len(self.vx), 3)
         self.root = torch.zeros_like(self.entry_command)
         self.reliable = torch.ones_like(self.loco)
-        self.commands = V3Commands(self.v3.commands, self)
+        self.commands = self.commands_type(self.v3.commands, self)
         self.exhausted = torch.zeros_like(self.loco)
         self.cross_speed = torch.zeros_like(self.vx)
         self.landing_vz = torch.zeros_like(self.vx)
@@ -78,6 +79,7 @@ class V3State(JointTransitionState):
         self.start_tick[ids] = torch.where(trigger, self.tick[ids], self.start_tick[ids])
         self.started[ids] |= trigger
         self.core[ids] = self.started[ids] & ~self.recovered[ids]
+        self._on_entry(ids, trigger)
         # Use the live state at k, including a newly triggered NATURAL or NEAR row.
         index = self.reference.start + self.core_ticks
         trusted = self._trusted(index)
@@ -86,6 +88,9 @@ class V3State(JointTransitionState):
         self.keep[ids, 1] = (self.core[ids] & trusted[ids] & (index[ids] < self.reference.end[ids])).float()
         self.amp_gate[ids] = walk.float()
         # amp_progress is one throughout V3. In particular, stand/retreat have no progress gate.
+
+    def _on_entry(self, ids, trigger):
+        """The rising edge is unique even if the command is published twice on reset."""
 
     def _trusted(self, index):
         return self.reference.trusted(index, self.root, self.robot_data.joint_pos, self.buffer.terrain.delta_h)

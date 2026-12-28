@@ -14,7 +14,8 @@ from .policy import load_height_policy
 
 EXPERIMENTS = ("g1_composable_height_dagger_995d", "g1_composable_transition_ppo_995d",
                "g1_composable_transition_joint_ppo_995d", "g1_composable_stage3_v3_ppo_995d",
-               "g1_composable_stage3_v31_ppo_995d", "g1_composable_stage3_v32_ppo_995d")
+               "g1_composable_stage3_v31_ppo_995d", "g1_composable_stage3_v32_ppo_995d",
+               "g1_composable_stage3_v321_ppo_995d")
 
 
 def make_robot(args, *, size=None):
@@ -46,10 +47,10 @@ def main():
     parser.add_argument("--platform-width", type=float, default=3., help="Box extent along world Y (m).")
     parser.add_argument("--platform-center", type=float, nargs=2, default=(0., 0.), metavar=("X", "Y"))
     parser.add_argument("--spawn-yaw-deg", type=float, default=0., help="Initial yaw, +90 faces world +Y.")
-    parser.add_argument("--suite", choices=("flat", "platforms"),
-                        help="Headless comparison. Seven flat commands or six platform sizes.")
+    parser.add_argument("--suite", choices=("flat", "platforms", "skills"),
+                        help="Headless comparison of flat commands, platform sizes or paired skill transitions.")
     parser.add_argument("--output", type=Path, help="Save headless trial metrics and command schedules as JSON.")
-    return run_player(parser, title="Stage 2 / 3A / Joint / V3 / V3.1 / V3.2 | Height 995D", experiments=EXPERIMENTS,
+    return run_player(parser, title="Stage 2 / 3A / Joint / V3 / V3.1 / V3.2 / V3.2.1 | Height 995D", experiments=EXPERIMENTS,
                       policy_loader=load_height_policy, robot_factory=make_robot, headless_runner=play_headless)
 
 

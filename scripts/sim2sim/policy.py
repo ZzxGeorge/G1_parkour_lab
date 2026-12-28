@@ -51,7 +51,7 @@ def _check_height_contract(state):
     # Match validate_student_checkpoint without importing the training algorithms
     # and their teacher-loading dependencies in the standalone player.
     versions = ("stage2_version", "stage3a_version", "stage3_joint_version", "stage3_v3_version",
-                "stage3_v31_version", "stage3_v32_version")
+                "stage3_v31_version", "stage3_v32_version", "stage3_v321_version")
     if (not isinstance(state, dict) or not any(state.get(key) == 1 for key in versions)
             or state.get("student_obs_dim") != STUDENT_DIM
             or tuple(map(tuple, state.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
@@ -103,6 +103,6 @@ def _load_actor(path, obs_dim, check_contract):
         return action
 
     # Keep legacy player limits for older policies, including V3.1 comparisons.
-    if state.get("stage3_v32_version") == 1:
+    if state.get("stage3_v32_version") == 1 or state.get("stage3_v321_version") == 1:
         predict.max_forward = 1.2
     return predict

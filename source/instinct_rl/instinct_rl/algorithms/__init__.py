@@ -41,6 +41,7 @@ from .composable_joint_ppo import ComposableJointPPO
 from .composable_v3_ppo import ComposableV3PPO
 from .composable_v31_ppo import ComposableV31PPO
 from .composable_v32_ppo import ComposableV32PPO
+from .composable_v321_ppo import ComposableV321PPO
 from .tppo import TPPO
 from .vae_distill import VaeDistill
 from .vae_ppo_distill import MultiTeacherVaePpoDistill, VaePpoDistill
@@ -67,6 +68,7 @@ __all__ = [
     "ComposableV3PPO",
     "ComposableV31PPO",
     "ComposableV32PPO",
+    "ComposableV321PPO",
     "TPPO",
     "EstimatorPPO",
     "EstimatorTPPO",

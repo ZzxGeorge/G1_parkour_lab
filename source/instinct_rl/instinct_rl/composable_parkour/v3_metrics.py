@@ -30,6 +30,9 @@ def command_response(command, measured):
 
 
 class V3Metrics(TransitionMetrics):
+    core_names = CORE_NAMES
+    episode_fields = _EPISODE
+
     def __init__(self, device, cfg, dt):
         super().__init__(device, cfg.promotion_window, cfg.thresholds, cfg.fixed_levels)
         self.dt = dt
@@ -37,6 +40,13 @@ class V3Metrics(TransitionMetrics):
         self.track = torch.zeros(2, 2 + len(_ERRORS), device=device)
         self.response = torch.zeros(4 * len(_RESPONSES), 5, device=device)
         self.flat = torch.zeros(2, device=device)
+
+    def _extra_fields(self, s, core, command):
+        """Let later tasks append episode fields to the same pre-reset snapshot."""
+        return ()
+
+    def _extra_metrics(self, e, out):
+        """Optional diagnostics on the already transferred ended rows."""
 
     @torch.no_grad()
     def record(self, s, core, post, tracked, errors, completed, fall, wrong, timeout, unintended,
@@ -66,6 +76,7 @@ class V3Metrics(TransitionMetrics):
             s.started, s.recovered, completed, fall, wrong, timeout, unintended, s.reached, load_time,
             s.crossed, s.cross_speed, s.landing_vz, s.controlled, s.jumped, s.exhausted,
             issued(plan.switch_step), issued(plan.second_step), s.core_duration, plan.cancel_tick >= 0,
+            *self._extra_fields(s, core, command),
         ), 1))
 
     @torch.no_grad()
@@ -77,7 +88,8 @@ class V3Metrics(TransitionMetrics):
         rows = torch.cat(self._steps)
         self._steps.clear()
         ended = rows[rows[:, 0].bool(), 1:].cpu()
-        e = dict(zip(_EPISODE, ended.unbind(1), strict=True))
+        e = dict(zip(self.episode_fields, ended.unbind(1), strict=True))
+        self._extra_metrics(e, out)
         track, actions, flat = (a.cpu().clone() for a in (self.track, self.response, self.flat))
         self.track.zero_()
         self.response.zero_()
@@ -121,7 +133,7 @@ class V3Metrics(TransitionMetrics):
                 if j:
                     mean(base + "approach/" + approach + "/cancel_issued", mask, e["cancelled"])
             active = skill & started
-            for j, kind in enumerate(CORE_NAMES):
+            for j, kind in enumerate(self.core_names):
                 mask = active & (e["kind"] == j)
                 key = base + "command/" + kind
                 cohort(key, mask)

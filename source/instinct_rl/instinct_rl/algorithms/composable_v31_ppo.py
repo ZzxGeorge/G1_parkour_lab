@@ -109,6 +109,10 @@ class ComposableV31PPO(ComposableV3PPO):
                         (valid & window).sum() / (core & window).sum().clamp_min(1)
                     )
 
+    def _replay_batch(self):
+        raw, labels, _ = self.replay.sample(self.replay_batch_size)
+        return raw, labels
+
     def compute_losses(self, minibatch):
         # Start from Joint's PPO and walking loss. Replace the V3 gradient probe below.
         losses, parts, stats = ComposableJointPPO.compute_losses(self, minibatch)
@@ -129,7 +133,7 @@ class ComposableV31PPO(ComposableV3PPO):
             stats[f"V31/bc/{name}/weighted_loss"] = weighted[i].detach()
 
         if self.replay is not None and self.replay.size and self.replay_coef:
-            raw, labels, _ = self.replay.sample(self.replay_batch_size)
+            raw, labels = self._replay_batch()
             # Frozen student RMS once. act_inference uses the actor MLP directly,
             # preserving gradients and the distribution of the current PPO batch.
             prediction = self.actor_critic.act_inference(self._normalizer_template(raw))
