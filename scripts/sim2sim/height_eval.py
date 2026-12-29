@@ -7,12 +7,31 @@ import numpy as np
 
 from instinct_rl.composable_parkour.contacts import ContactLimits
 from instinct_rl.composable_parkour.transition_sampling import TransitionSettings
+from .generalization_plan import NORMALS
 from .robot import DT
 
 
 SIZES = ((3., 3.), (6., 2.5), (2.5, 6.), (10., 10.), (3., 1.8), (1.8, 3.))
 _LIMITS = ContactLimits()
 _TASK = TransitionSettings()
+
+
+class ExitEdge:
+    """Positive x points out of the box. Local y runs along the selected face."""
+
+    def __init__(self, robot, edge):
+        axis = NORMALS[edge]
+        self.normal = np.array(axis)
+        self.tangent = np.array([-axis[1], axis[0]])
+        center = robot.model.geom_pos[robot.box, :2]
+        half = robot.model.geom_size[robot.box, :2]
+        self.depth = 2. * (half @ np.abs(self.normal))
+        self.width = 2. * (half @ np.abs(self.tangent))
+        self.origin = center + .5 * self.depth * self.normal
+
+    def project(self, xy):
+        offset = xy - self.origin
+        return offset @ self.normal, offset @ self.tangent
 
 
 def flat_cases():
@@ -27,37 +46,47 @@ def flat_cases():
 class _Contacts:
     """Read terrain loads at 50 Hz without modifying contact parameters or robot state."""
 
-    def __init__(self, robot, *, skills=False):
+    def __init__(self, robot, *, skills=False, exit_edge="+X"):
         m = robot.model
         self.feet = [m.body(f"{side}_ankle_roll_link").id for side in ("left", "right")]
         self.aux = [i for i in range(m.nbody) if "wrist" in m.body(i).name or "knee" in m.body(i).name]
         self.forces = np.zeros((m.nbody, 3))
         self.local = np.empty(6)
         self.jac = np.empty((3, m.nv))
-        self.loaded = np.zeros(2, dtype=bool)
-        self.double = self.walking = 0
-        self.recovered_s = self.exit_s = None
+        self.exit_load = np.zeros(2)
+        self.bearing = False
+        self.exit_s = None
+        self._reset_support()
         self.skills = skills
         if skills:
+            self.edge = ExitEdge(robot, exit_edge)
             self.hands = [i for i in self.aux if "wrist" in m.body(i).name]
-            self.knee = m.body("right_knee_link").id
+            self.right_knee = m.body("right_knee_link").id
             # The forward pair of collision spheres on each ankle are the toes.
             self.toes = [np.flatnonzero((m.geom_bodyid == foot) & (m.geom_contype > 0)
                                         & (m.geom_pos[:, 0] > 0.)) for foot in self.feet]
             self.hand_s = self.hand_to_knee_s = self.swing_s = self.land_s = None
             self.top_seen = self.crossed = self.controlled = self.jumped = False
             self.flight = 0
+            self.exit_speed_mps = None
 
-    def measure(self, robot):
+    def _reset_support(self):
+        # Each destination must independently establish left/right loading.
+        self.loaded = np.zeros(2, dtype=bool)
+        self.double = self.walking = 0
+        self.recovered_s = None
+
+    def _forces(self, robot, *, measure_slip=False):
         m, d = robot.model, robot.data
         self.forces.fill(0.)
+        self.exit_load.fill(0.)
         top_forces = np.zeros(m.nbody)
         load, slip = np.zeros(2), np.zeros(2)
         for i, c in enumerate(d.contact):
             a, b = c.geom
-            if a in (robot.ground, robot.box):
+            if a in robot.terrain_ids:
                 terrain, body, sign = a, m.geom_bodyid[b], 1.
-            elif b in (robot.ground, robot.box):
+            elif b in robot.terrain_ids:
                 terrain, body, sign = b, m.geom_bodyid[a], -1.
             else:
                 continue
@@ -72,22 +101,31 @@ class _Contacts:
                 top_forces[body] += force[2]
             if body in self.feet:
                 foot = self.feet.index(body)
-                mj.mj_jac(m, d, self.jac, None, c.pos, body)
                 load[foot] += force[2]
-                slip[foot] += force[2] * np.linalg.norm(self.jac[:2] @ d.qvel)
+                if terrain == robot.exit_ground:
+                    self.exit_load[foot] += force[2]
+                if measure_slip:
+                    mj.mj_jac(m, d, self.jac, None, c.pos, body)
+                    slip[foot] += force[2] * np.linalg.norm(self.jac[:2] @ d.qvel)
         # Same pelvis/torso force threshold as Stage 3. The flat player's tilt
         # heuristic alone would misclassify normal climbs.
         fallen = np.linalg.norm(self.forces[[robot.pelvis, robot.torso]], axis=1).max() >= _TASK.body_contact_n
+        return top_forces, load, slip, bool(fallen)
+
+    def measure(self, robot):
+        top_forces, load, slip, fallen = self._forces(robot, measure_slip=True)
+        d = robot.data
         top_load = top_forces[self.feet]
         if robot.spawn == "ground":
             if self.skills:
                 if self.hand_s is None and top_forces[self.hands].max() >= _LIMITS.contact_n:
                     self.hand_s = round(d.time, 6)
-                if self.hand_s is not None and self.hand_to_knee_s is None and top_forces[self.knee] >= _LIMITS.contact_n:
+                if (self.hand_s is not None and self.hand_to_knee_s is None
+                        and top_forces[self.right_knee] >= _LIMITS.contact_n):
                     self.hand_to_knee_s = round(d.time, 6)
             self._ascent(robot, top_load, fallen)
-        elif self.skills and robot.spawn == "platform":
-            self._descent(robot, top_load, load - top_load, fallen)
+        elif self.skills and robot.spawn == "platform" and self.recovered_s is None:
+            self._descent(robot, top_load, self.exit_load, fallen, exit_z=robot.exit_z)
         supported = load >= _LIMITS.min_foot_n
         return bool(fallen), (slip[supported] / load[supported]).tolist()
 
@@ -102,43 +140,45 @@ class _Contacts:
         height = robot.position[2] - center[2] - half[2]
         self._recovery(robot, top_load, height, inside and not fallen)
 
-    def _descent(self, robot, top_load, ground_load, fallen):
-        """Approximate Stage 3's controlled +X exit from actual terrain contacts."""
-        if self.recovered_s is not None:
-            return
+    def _descent(self, robot, top_load, ground_load, fallen, *, exit_z, active=True):
+        """Project toe motion, lower foot loading and pelvis velocity into the same exit frame."""
         d = robot.data
-        center, half = d.geom_xpos[robot.box], robot.model.geom_size[robot.box]
-        edge = center[0] + half[0]
-        feet = d.xpos[self.feet]
-        lane = np.abs(feet[:, 1] - center[1]) <= half[1]
+        x, y = self.edge.project(robot.position[:2])
+        foot_x, foot_y = self.edge.project(d.xpos[self.feet, :2])
+        lane = np.abs(foot_y) <= self.edge.width * .5
         loaded = top_load >= _LIMITS.min_foot_n
-        self.top_seen |= bool(loaded.any())
-        if self.swing_s is None:
-            outward = (d.geom_xpos[self.toes, 0].max(axis=1) > edge) & ~loaded & loaded[::-1] & lane
+        self.top_seen |= bool(loaded.any() and x <= 0.)
+        if active and self.swing_s is None:
+            toe_x = (d.geom_xpos[self.toes, :2] - self.edge.origin) @ self.edge.normal
+            outward = (toe_x.max(axis=1) > 0.) & ~loaded & loaded[::-1] & lane
             if outward.any():
                 self.swing_s = round(d.time, 6)
-        lower = np.where(lane & (feet[:, 0] > edge), ground_load, 0.)
-        if self.top_seen and self.land_s is None and (lower >= _LIMITS.min_foot_n).any():
+        lower = np.where(lane & (foot_x > 0.), ground_load, 0.)
+        if active and self.top_seen and self.land_s is None and (lower >= _LIMITS.min_foot_n).any():
             self.land_s = round(d.time, 6)
         self.flight = self.flight + 1 if self.top_seen and not loaded.any() and self.land_s is None else 0
-        self.jumped |= self.flight > round(_TASK.max_flight_s / DT)
-        inside_lane = abs(robot.position[1] - center[1]) <= half[1]
-        if self.top_seen and not self.crossed and robot.position[0] >= edge and inside_lane:
+        self.jumped |= active and self.flight > round(_TASK.max_flight_s / DT)
+        if self.top_seen and not self.crossed and x >= 0. and abs(y) <= self.edge.width * .5:
             self.crossed = True
-            self.controlled = bool((self.swing_s is not None or loaded.any())
-                                   and d.qvel[robot.root_v] <= _TASK.max_exit_speed)
-        self._recovery(robot, lower, robot.position[2], self.controlled and not self.jumped and not fallen)
+            self.exit_speed_mps = float(d.qvel[robot.root_v:robot.root_v+2] @ self.edge.normal)
+            self.controlled = bool(active and (self.swing_s is not None or loaded.any())
+                                   and self.exit_speed_mps <= _TASK.max_exit_speed)
+        self._recovery(robot, lower, robot.position[2] - exit_z, self.controlled and not self.jumped and not fallen)
+
+    def _bearing(self, robot, load, height):
+        return bool(height >= _LIMITS.min_height_m and robot.rotation[2, 2] > .8
+                    and np.linalg.norm(self.forces[self.aux], axis=1).max() <= _LIMITS.max_aux_n
+                    and load.sum() >= _LIMITS.min_total_n and load.max() >= _LIMITS.min_foot_n)
 
     def _recovery(self, robot, load, height, transfer):
         loaded = load >= _LIMITS.min_foot_n
         self.loaded |= loaded
-        stable = (transfer and height >= _LIMITS.min_height_m and robot.rotation[2, 2] > .8
-                  and np.linalg.norm(self.forces[self.aux], axis=1).max() <= _LIMITS.max_aux_n
-                  and load.sum() >= _LIMITS.min_total_n and loaded.any()
-                  and abs(robot.data.qvel[robot.root_v + 2]) <= _LIMITS.max_vz_mps)
+        self.bearing = self._bearing(robot, load, height)
+        stable = transfer and self.bearing and abs(robot.data.qvel[robot.root_v + 2]) <= _LIMITS.max_vz_mps
         self.walking = self.walking + 1 if stable else 0
         self.double = self.double + 1 if stable and loaded.all() else 0
-        if self.double >= _LIMITS.steps or (self.walking >= round(_TASK.walking_support_s / DT) and self.loaded.all()):
+        if self.recovered_s is None and (self.double >= _LIMITS.steps or
+                                         (self.walking >= round(_TASK.walking_support_s / DT) and self.loaded.all())):
             self.recovered_s = round(robot.data.time, 6)
 
 
@@ -153,6 +193,7 @@ def run_case(robot, policy, name, segments, warmup, *, skill=None):
     if robot.box is not None:
         row["platform_size_xy"] = (2 * robot.model.geom_size[robot.box, :2]).tolist()
         row["platform_center_xy"] = robot.model.geom_pos[robot.box, :2].tolist()
+        row["platform_height_m"] = float(robot.top_z - robot.entry_z)
     errors, slip, tilt = [], [], []
     if skill is not None:
         row.update(commands=[], start_yaw_deg=float(np.degrees(skill.yaw)))

@@ -50,12 +50,11 @@ def load_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
 def _check_height_contract(state):
     # Match validate_student_checkpoint without importing the training algorithms
     # and their teacher-loading dependencies in the standalone player.
-    versions = ("stage2_version", "stage3a_version", "stage3_joint_version", "stage3_v3_version",
-                "stage3_v31_version", "stage3_v32_version", "stage3_v321_version")
-    if (not isinstance(state, dict) or not any(state.get(key) == 1 for key in versions)
-            or state.get("student_obs_dim") != STUDENT_DIM
+    # Compatible future stages can reuse this player. Check the actual schema,
+    # Actor and RMS shapes instead of maintaining an allowlist of experiment names.
+    if (not isinstance(state, dict) or state.get("student_obs_dim") != STUDENT_DIM
             or tuple(map(tuple, state.get("student_obs_schema", ()))) != STUDENT_SCHEMA):
-        raise ValueError("Expected a Composable Stage 2 or Stage 3 checkpoint with the 995D student schema.")
+        raise ValueError("Expected a Composable checkpoint with the 995D student schema.")
 
 
 def load_height_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:

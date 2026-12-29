@@ -8,6 +8,7 @@ if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
     __package__ = "sim2sim"
 
+from .generalization_plan import H0
 from .play_mujoco import run_headless, run_player
 from .policy import load_height_policy
 
@@ -26,7 +27,7 @@ def make_robot(args, *, size=None):
         raise ValueError("--suite and --output require --headless.")
     length, width = size or (args.platform_length, args.platform_width)
     model = build_height_model(friction=args.friction, flat=args.spawn == "flat",
-                               length=length, width=width, center=args.platform_center)
+                               length=length, width=width, height=args.platform_height, center=args.platform_center)
     robot = HeightG1(model, spawn=args.spawn, spawn_yaw_deg=args.spawn_yaw_deg)
     print(f"{robot.scene_label}    spawn={robot.spawn}    yaw={args.spawn_yaw_deg:g} deg")
     return robot
@@ -45,6 +46,7 @@ def main():
                         help="No box, 2.5 m before its -X edge, or on top at the center.")
     parser.add_argument("--platform-length", type=float, default=3., help="Box extent along world X (m).")
     parser.add_argument("--platform-width", type=float, default=3., help="Box extent along world Y (m).")
+    parser.add_argument("--platform-height", type=float, default=H0, help=f"Box height in m (default {H0}).")
     parser.add_argument("--platform-center", type=float, nargs=2, default=(0., 0.), metavar=("X", "Y"))
     parser.add_argument("--spawn-yaw-deg", type=float, default=0., help="Initial yaw, +90 faces world +Y.")
     parser.add_argument("--suite", choices=("flat", "platforms", "skills"),
