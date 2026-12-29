@@ -154,15 +154,17 @@ def scene_for(friction, length, width, height, drop):
     return HeightG1(build_height_model(friction, length=length, width=width, height=height, exit_height=drop))
 
 
-def execute(job, visualize=False):
+def execute(job, visualize=False, *, episode=None):
+    """Share scene, policy and read-only viewer with specialized test schedules."""
     path, cfg, case = job
-    from .generalization_episode import run_trial
+    if episode is None:
+        from .generalization_episode import run_trial as episode
 
     policy = policy_for(path)
     robot = scene_for(cfg.friction, case["length"], case["width"], case["h_up"],
                       case["h_down"] if case["experiment"] == 7 else None)
     if not visualize:
-        return run_trial(robot, policy, cfg, case)
+        return episode(robot, policy, cfg, case)
 
     # Render a separate MjData so viewer perturbations cannot influence the rollout.
     import mujoco as mj
@@ -183,7 +185,7 @@ def execute(job, visualize=False):
             window.sync()
             time.sleep(max(0., start + robot.data.time - time.monotonic()))
 
-        row = run_trial(robot, policy, cfg, case, render)
+        row = episode(robot, policy, cfg, case, render)
         if window.is_running():
             time.sleep(1.)
         return row

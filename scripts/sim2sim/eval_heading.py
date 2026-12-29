@@ -137,7 +137,7 @@ def parse_args(argv):
     return args
 
 
-def run(args):
+def run(args, *, run_dir=None):
     os.environ["MUJOCO_GL"] = "disable"
     import torch
     from .height_robot import HeightG1
@@ -147,7 +147,7 @@ def run(args):
     paths = [select_checkpoint(path) for path in args.checkpoint + args.fusion_checkpoint]
     labels = args.labels or [f"P{i+1} {path.stem}" for i, path in enumerate(paths)]
     model = build_model(friction=args.friction)
-    out = args.output_dir.expanduser() / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    out = run_dir or args.output_dir.expanduser() / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     out.mkdir(parents=True, exist_ok=False)
     print(f"Run directory: {out.resolve()}", flush=True)
     rows, traces = [], {}
