@@ -63,6 +63,18 @@ class V321CheckpointTests(unittest.TestCase):
         self.assertEqual(runner.env.reset_levels, [1, 2])
         return runner
 
+    def test_resume_yaw_probability_and_explicit_override(self):
+        path = self.folder / "yaw.pt"
+        for field, value, expected in (("yaw_atom_probability", .10, .20),
+                                       ("yaw_full_scale_probability", .08, .08)):
+            env = {"v3": {"commands": {field: value}}}
+            torch.save(dict(stage3_v321_version=1, iter=100, joint_config=dict(env=env, algorithm={}),
+                            fusion_contract=dict(rewards={})), path)
+            for args in ((), ("env.v3.commands.yaw_full_scale_probability=0.05",)):
+                cfg = v32.settings(v3=V321Settings())
+                configure_v321(cfg, NS(algorithm=NS()), resume=path, overrides=args)
+                self.assertEqual(cfg.v3.commands.yaw_full_scale_probability, .05 if args else expected)
+
     def test_transfer_update_and_standalone_resume(self):
         v31_path, _ = v32.V32PolicyTests.source(self)
         v32.V32PolicyTests.runner(self, v31_path).learn(1)

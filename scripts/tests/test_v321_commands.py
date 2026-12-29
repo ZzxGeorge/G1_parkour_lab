@@ -63,9 +63,19 @@ class CompoundTests(unittest.TestCase):
 
     def check_yaw(self, values):
         for sign in (-1, 1):
-            self.assertAlmostEqual((values == sign*1.57).float().mean().item(), .1, delta=.018)
+            self.assertAlmostEqual((values == sign*1.57).float().mean().item(), .025, delta=.008)
         inner = values[values.abs() < 1.57]
         self.assertAlmostEqual(inner.abs().mean().item(), 1.57/2, delta=.04)
+
+    def test_full_scale_probability_is_shared_between_signs(self):
+        cfg = V321CommandCfg()
+        self.assertEqual(cfg.yaw_full_scale_probability, .05)
+        u = (torch.arange(10000) + .5) / 10000
+        for p in (.05, .2, 0., 1.):
+            cfg.yaw_full_scale_probability = p
+            yaw = sample_yaw(u, cfg)
+            for sign in (-1, 1):
+                self.assertEqual((yaw == sign * cfg.yaw_limit).sum().item(), int(p * len(u) / 2))
 
     def test_inverse_arc_with_lateral_motion_prefix_and_shortening(self):
         cfg = V321CommandCfg()

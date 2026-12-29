@@ -23,7 +23,7 @@ class V321CommandCfg(V3CommandCfg):
         forward_turn=.15, forward_side=.05, mixed=.10,
     ))
     yaw_limit: float = 1.57
-    yaw_atom_probability: float = .10  # per sign
+    yaw_full_scale_probability: float = .05  # total, split equally between both signs
     lateral_speed: tuple = (.05, .20)
     mixed_vx: tuple = (-.30, 1.20)
     mixed_vy: tuple = (-.40, .40)
@@ -35,8 +35,13 @@ class V321CommandCfg(V3CommandCfg):
 
 
 def sample_yaw(u, cfg):
-    """Map one independent U[0,1) to two endpoint atoms and a uniform interior."""
-    return ((u - .5) / (.5 - cfg.yaw_atom_probability)).clamp(-1., 1.) * cfg.yaw_limit
+    """Map the outer p/2 tails to ±limit and stretch the middle uniformly."""
+    p = cfg.yaw_full_scale_probability
+    if not 0. <= p <= 1.:
+        raise ValueError("yaw_full_scale_probability must be in [0, 1].")
+    if p == 1.:
+        return torch.where(u < .5, -cfg.yaw_limit, cfg.yaw_limit)
+    return ((2. * u - 1.) / (1. - p)).clamp(-1., 1.) * cfg.yaw_limit
 
 
 def draw_range(bounds, u):

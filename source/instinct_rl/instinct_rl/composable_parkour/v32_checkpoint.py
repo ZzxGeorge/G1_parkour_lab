@@ -78,6 +78,13 @@ def _configure(cfg, agent, source, resume, overrides, previous, current, name):
         if state.get(f"stage3_{current}_version") != 1:
             raise ValueError(f"{name} resume needs a {name} checkpoint. Use --finetune_from_{previous} to migrate.")
         saved = state["joint_config"]
+        if current == "v321":
+            # Older V3.2.1 checkpoints stored the probability for a single sign.
+            commands = saved["env"]["v3"]["commands"]
+            if "yaw_atom_probability" in commands:
+                commands["yaw_full_scale_probability"] = 2. * commands.pop("yaw_atom_probability")
+            if any(arg.startswith("env.v3.commands.yaw_full_scale_probability=") for arg in overrides):
+                commands.pop("yaw_full_scale_probability", None)
         _restore(cfg, saved["env"])
         _restore(algo, saved["algorithm"])
     agent.init_checkpoint = algo.fusion_checkpoint = None
