@@ -40,14 +40,21 @@ class V3Reference(EdgeTargets):
         last = torch.minimum(cache.end[::2], (self.frames <= hi[:, None]).sum(1) - 1)
         self.start, self.end = first[self.direction], last[self.direction]
 
+    def _pose_target(self, k, delta_h):
+        d = self.direction
+        return self.root[d, k] + delta_h[:, None] * self.root_slope[d, k], self.joints[d, k]
+
+    def _tracking_target(self, k, delta_h):
+        d = self.direction
+        return self.values[d, k] + delta_h[:, None] * self.slope[d, k]
+
     def _compare(self, index, root, joints, delta_h):
         # Only the memory access is clamped. The first tick past the real
         # endpoint must disable both tracking and BC, even on an unfinished climb.
         valid = (index >= self.start) & (index <= self.end)
         k = index.clamp(self.start, self.end)
-        d = self.direction
-        target = self.root[d, k] + delta_h[:, None] * self.root_slope[d, k]
-        q_error = joints - self.joints[d, k]
+        target, q_target = self._pose_target(k, delta_h)
+        q_error = joints - q_target
         root_sq = (root - target).square().sum(1)
         joint_mse = q_error.square().mean(1)
         trusted = valid & (root_sq < self.cfg.bc_root_m**2) & (joint_mse < self.cfg.bc_joints_rad**2)
@@ -60,7 +67,7 @@ class V3Reference(EdgeTargets):
     def _residuals(self, index, s, joints, delta_h):
         k, valid, trusted, q_error, _, _ = self._compare(index, s.root, joints, delta_h)
         d = self.direction
-        target = self.values[d, k] + delta_h[:, None] * self.slope[d, k]
+        target = self._tracking_target(k, delta_h)
         diff = live_features(s, s.knees, s.wrists) - target
         valid &= diff.isfinite().all(1) & q_error.isfinite().all(1)
         diff.masked_fill_(~valid[:, None], 0.)

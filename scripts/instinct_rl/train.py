@@ -51,6 +51,7 @@ finetune = parser.add_mutually_exclusive_group()
 finetune.add_argument("--finetune_from_v31", help="Start Stage 3 V3.2 from a complete post-warmup V3.1 checkpoint.")
 finetune.add_argument("--finetune_from_v32", help="Start Stage 3 V3.2.1 from a complete V3.2 checkpoint.")
 finetune.add_argument("--finetune_from_v321", help="Start Stage 3 V3.3-A.1 from a complete V3.2.1 checkpoint.")
+finetune.add_argument("--finetune_from_v33a1", help="Start Stage 3 V3.3-B from a complete V3.3-A.1 checkpoint.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -78,7 +79,11 @@ args_cli, hydra_args = parser.parse_known_args()
 v32_task = "Instinct-Composable-Stage3-V32-PPO-995D-G1-v0"
 v321_task = "Instinct-Composable-Stage3-V321-PPO-995D-G1-v0"
 v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
-finetune_flags = {v32_task: "finetune_from_v31", v321_task: "finetune_from_v32", v33a1_task: "finetune_from_v321"}
+v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
+finetune_flags = {
+    v32_task: "finetune_from_v31", v321_task: "finetune_from_v32",
+    v33a1_task: "finetune_from_v321", v33b_task: "finetune_from_v33a1",
+}
 for target, flag in finetune_flags.items():
     if getattr(args_cli, flag):
         if args_cli.task != target or args_cli.resume or args_cli.init_checkpoint:
@@ -264,9 +269,12 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
     if args_cli.task in finetune_flags:
-        from instinct_rl.composable_parkour.v32_checkpoint import configure_v32, configure_v321, configure_v33a1
+        from instinct_rl.composable_parkour import v32_checkpoint
 
-        configure = {v32_task: configure_v32, v321_task: configure_v321, v33a1_task: configure_v33a1}[args_cli.task]
+        configure = {
+            v32_task: v32_checkpoint.configure_v32, v321_task: v32_checkpoint.configure_v321,
+            v33a1_task: v32_checkpoint.configure_v33a1, v33b_task: v32_checkpoint.configure_v33b,
+        }[args_cli.task]
         source_flag = finetune_flags[args_cli.task]
         configure(env_cfg, agent_cfg, source=getattr(args_cli, source_flag),
                   resume=resume_path if agent_cfg.resume else None, overrides=hydra_args)

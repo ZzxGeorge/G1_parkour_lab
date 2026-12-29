@@ -94,6 +94,7 @@ class TerrainBatch:
     def __init__(self, cfg, group, cache):
         self.cfg = cfg.settings
         self.mode = cfg.terrain
+        self.thickness = getattr(cfg, "platform_thickness", box_geometry()[1])
         self.fixed_dh = cfg.height_delta
         self.group, self.cache = group, cache
         self.course = TerrainCourse(self.cfg, group.device, self.mode)
@@ -171,7 +172,7 @@ class TerrainBatch:
         ).view(-1, 3, 3)
         half_yaw = box_yaw / 2
         self.box_pose[ids, :3] = center
-        self.box_pose[ids, 2] -= box_geometry()[1] / 2
+        self.box_pose[ids, 2] -= self.thickness / 2
         self.box_pose[ids, 3:] = torch.stack([half_yaw.cos(), zero, zero, half_yaw.sin()], 1)
 
         group = self.group[ids]

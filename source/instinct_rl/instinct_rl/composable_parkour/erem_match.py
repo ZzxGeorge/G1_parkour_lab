@@ -19,25 +19,31 @@ def live_features(s, knees, wrists):
     return features(s.root, s.velocity, s.gravity, relative, s.foot_velocity)
 
 
+def project_targets(data, bodies, origin, basis):
+    """Project a batch of FK trajectories using each trajectory's own top edge."""
+    root = torch.bmm(data["base_pos_w"] - origin[:, None], basis)
+    velocity = torch.bmm(data["base_lin_vel_w"], basis)
+    w, x, y, z = data["base_quat_w"].unbind(-1)
+    gravity = torch.stack((2*(w*y - x*z), -2*(w*x + y*z), 2*(x*x + y*y) - 1), -1)
+    relative = (data["link_pos_w"][:, :, bodies] - data["base_pos_w"][:, :, None]) @ basis[:, None]
+    foot_velocity = data["link_lin_vel_w"][:, :, bodies[:2]] @ basis[:, None]
+    return root, features(root, velocity, gravity, relative, foot_velocity)
+
+
 class EdgeTargets:
     """Edge-relative poses and height derivatives, without a matcher or a clock."""
 
     def __init__(self, cache, links, groups=slice(None)):
         bodies = [links.index(f"{side}_{part}_link") for part in ("ankle_roll", "wrist_yaw", "knee")
                   for side in SIDES]
+        self.bodies = bodies
         self.ankles = bodies[:2]
         data = {key: value[groups] for key, value in cache.data.items()}
         delta = {key: value[groups] for key, value in cache.height_delta.items()}
         basis = cache.edge_basis[groups]
         self.frames = cache.source_frame[groups]
         self.joints = data["joint_pos"]
-        self.root = torch.bmm(data["base_pos_w"] - cache.edge_origin[groups, None], basis)
-        velocity = torch.bmm(data["base_lin_vel_w"], basis)
-        w, x, y, z = data["base_quat_w"].unbind(-1)
-        gravity = torch.stack((2*(w*y - x*z), -2*(w*x + y*z), 2*(x*x + y*y) - 1), -1)
-        relative = (data["link_pos_w"][:, :, bodies] - data["base_pos_w"][:, :, None]) @ basis[:, None]
-        foot_velocity = data["link_lin_vel_w"][:, :, bodies[:2]] @ basis[:, None]
-        self.values = features(self.root, velocity, gravity, relative, foot_velocity)
+        self.root, self.values = project_targets(data, bodies, cache.edge_origin[groups], basis)
 
         # The top edge translates vertically by dh. Relative links translate by
         # (alpha_link - alpha_pelvis) * dh. World and edge share the vertical.
@@ -45,7 +51,7 @@ class EdgeTargets:
         dz[..., 2] -= 1.
         self.root_slope = dz
         relative_dz = delta["link_pos_w"][:, :, bodies] - delta["base_pos_w"][:, :, None]
-        self.slope = features(dz, delta["base_lin_vel_w"], torch.zeros_like(gravity),
+        self.slope = features(dz, delta["base_lin_vel_w"], torch.zeros_like(dz),
                               relative_dz, delta["link_lin_vel_w"][:, :, bodies[:2]])
 
 

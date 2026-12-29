@@ -2,6 +2,8 @@
 /php_parkour/
 /.local_archive/
 /tmp/
+/data/composable_parkour/v33b/climb58_up_ik.npz
+/data/composable_parkour/v33b/climb58_up_ik.json
 /.cache/g1_amp_fusion/
 /.cache/fusion_tools/
 /output/

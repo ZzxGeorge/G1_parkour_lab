@@ -498,12 +498,13 @@ class OnPolicyRunner:
         )
         torch.save(run_state_dict, path)
 
-    def load(self, path, *, finetune_from_v31=False, finetune_from_v32=False, finetune_from_v321=False):
+    def load(self, path, *, finetune_from_v31=False, finetune_from_v32=False, finetune_from_v321=False,
+             finetune_from_v33a1=False):
         """Load training state dict from file. Will not happen if in multi-process and not rank 0."""
         if self.is_mp_rank_other_process():
             return
 
-        sources = (finetune_from_v31, finetune_from_v32, finetune_from_v321)
+        sources = (finetune_from_v31, finetune_from_v32, finetune_from_v321, finetune_from_v33a1)
         if sum(sources) > 1:
             raise ValueError("Choose a single checkpoint migration source.")
         migrating = any(sources)
@@ -514,6 +515,8 @@ class OnPolicyRunner:
             loaded_dict = self.alg.import_v32(loaded_dict, path)
         elif finetune_from_v321:
             loaded_dict = self.alg.import_v321(loaded_dict, path)
+        elif finetune_from_v33a1:
+            loaded_dict = self.alg.import_v33a1(loaded_dict, path)
         if self.cfg.get("ckpt_manipulator", False):
             # suppose to be a string specifying which function to use
             print("\033[1;36m Warning: using a hacky way to load the model. \033[0m")

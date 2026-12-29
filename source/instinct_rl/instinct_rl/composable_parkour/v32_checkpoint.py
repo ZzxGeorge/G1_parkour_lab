@@ -1,5 +1,6 @@
 """Bind the Stage 3 fine-tuning scene before gym.make, then migrate reusable state."""
 
+import hashlib
 from pathlib import Path
 
 import torch
@@ -15,7 +16,7 @@ def sync_scene(cfg):
 
 
 def check_source(state, version="v31"):
-    name = {"v31": "V3.1", "v32": "V3.2", "v321": "V3.2.1"}[version]
+    name = {"v31": "V3.1", "v32": "V3.2", "v321": "V3.2.1", "v33a1": "V3.3-A.1"}[version]
     if state.get(f"stage3_{version}_version") != 1:
         raise ValueError(f"--finetune_from_{version} requires a complete Stage 3 {name} checkpoint.")
     warm = state.get("critic_warmup_state", {})
@@ -44,8 +45,8 @@ def _inherit(cfg, algo, saved, overrides, previous):
     elif previous == "v32":
         # The six-entry tuple and fixed pivot speed are obsolete in V3.2.1.
         skip.update(("env.v3.commands.core_probs", "env.v3.commands.yaw_rps"))
-    elif previous == "v321":
-        # Keep V3.3-A.1's own learning rate even when restoring Adam moments.
+    elif previous in ("v321", "v33a1"):
+        # Keep the target learning rate even when restoring Adam moments.
         skip.update(("agent.algorithm.learning_rate", "env.group_fractions"))
 
     def selected(values, path):
@@ -53,13 +54,13 @@ def _inherit(cfg, algo, saved, overrides, previous):
                 for k, v in values.items() if path + k not in skip}
 
     env = selected(saved["env"], "env.")
-    if previous == "v321":
+    if previous in ("v321", "v33a1"):
         # _restore assigns a dict as a unit. Retain explicitly overridden keys.
         commands = env.get("v3", {}).get("commands", {})
         if "core_probs" in commands:
             commands["core_probs"] = {**cfg.v3.commands.core_probs, **commands["core_probs"]}
     _restore(cfg, env)
-    if previous in ("v32", "v321"):
+    if previous in ("v32", "v321", "v33a1"):
         _restore(algo, selected(saved["algorithm"], "agent.algorithm."))
     # The ring cursor and allocation belong to the source dataset.
     algo.replay_capacity = saved["algorithm"]["replay_capacity"]
@@ -75,6 +76,29 @@ def configure_v321(cfg, agent, *, source=None, resume=None, overrides=()):
 
 def configure_v33a1(cfg, agent, *, source=None, resume=None, overrides=()):
     _configure(cfg, agent, source, resume, overrides, "v321", "v33a1", "V3.3-A.1")
+
+
+def configure_v33b(cfg, agent, *, source=None, resume=None, overrides=()):
+    _configure(cfg, agent, source, resume, overrides, "v33a1", "v33b", "V3.3-B")
+
+
+def _bind_reference(ref):
+    """Pin the external IK table by content. Hydra may have changed the process directory."""
+    if ref.up_mode not in ("support_ik", "support_linear") or ref.down_mode != "support_linear":
+        raise ValueError("V3.3-B expects UP support_ik or support_linear and DOWN support_linear.")
+    if ref.up_mode == "support_linear":
+        ref.ik_sha256 = ""
+        return
+    path = (Path(__file__).resolve().parents[4] / Path(ref.ik_path).expanduser()).resolve()
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing UP IK cache {path}. Run scripts/composable_parkour/build_v33b_up_ik.py.")
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(block)
+    if ref.ik_sha256 and ref.ik_sha256 != digest.hexdigest():
+        raise ValueError(f"UP IK cache differs from the saved V3.3-B checkpoint: {path}")
+    ref.ik_path, ref.ik_sha256 = str(path), digest.hexdigest()
 
 
 def _configure(cfg, agent, source, resume, overrides, previous, current, name):
@@ -99,8 +123,15 @@ def _configure(cfg, agent, source, resume, overrides, previous, current, name):
     if source:
         _inherit(cfg, algo, saved, overrides, previous)
     else:
+        if current == "v33b" and any(arg.lstrip("+").startswith("env.v3.reference.ik_path=") for arg in overrides):
+            # Relocation changes only the file path. Preserve the original digest and mode.
+            saved["env"]["v3"]["reference"].pop("ik_path")
         _restore(cfg, saved["env"])
         _restore(algo, saved["algorithm"])
+    if current == "v33b":
+        # Some wrappers reset before runner.load() restores the rest of the counters.
+        cfg.height_initial_levels = (0, 0) if source else tuple(state["transition_state"]["height"]["levels"])
+        _bind_reference(cfg.v3.reference)
     agent.init_checkpoint = algo.fusion_checkpoint = None
     algo.critic_warmup_iterations = 0
     algo.replay_collect_during_warmup = False
@@ -120,6 +151,10 @@ def migrate_v32(state, path, alg):
 
 def migrate_v321(state, path, alg):
     return _migrate(state, path, alg, "v321", "v33a1")
+
+
+def migrate_v33a1(state, path, alg):
+    return _migrate(state, path, alg, "v33a1", "v33b")
 
 
 def _migrate(state, path, alg, previous, current):

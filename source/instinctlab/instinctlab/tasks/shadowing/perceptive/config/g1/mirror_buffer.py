@@ -95,16 +95,10 @@ class MirrorBuffer(MotionBuffer):
 
     def _sample(self, ids, index, origins, names):
         """Apply support corrections in the cached frame, then rotate world channels only."""
-        group = self.group[ids, None]
         terrain = self.terrain
         rot, quat = terrain.rotation[ids], terrain.quat_rotation[ids]
         origin = origins + terrain.shift[ids]
-        dh = terrain.delta_h[ids]
-        for name in names:
-            values = self.cache.data[name][group, index]
-            if name in self.cache.height_delta:
-                coeff = self.cache.height_delta[name][group, index]
-                values.addcmul_(coeff, dh.view(-1, *([1] * (values.ndim - 1))))
+        for name, values in self._local_samples(ids, index, names):
             if name.endswith("_w"):
                 transform = quat if "quat" in name else rot
                 values = torch.bmm(values.flatten(1, -2), transform).view_as(values)
@@ -112,6 +106,15 @@ class MirrorBuffer(MotionBuffer):
                     values += origin[:, None]
                 elif name == "link_pos_w":
                     values += origin[:, None, None]
+            yield name, values
+
+    def _local_samples(self, ids, index, names):
+        group, dh = self.group[ids, None], self.terrain.delta_h[ids]
+        for name in names:
+            values = self.cache.data[name][group, index]
+            if name in self.cache.height_delta:
+                coeff = self.cache.height_delta[name][group, index]
+                values.addcmul_(coeff, dh.view(-1, *([1] * (values.ndim - 1))))
             yield name, values
 
     def fill_init_reference_state(self, env_ids, env_origins, state_buffer):
