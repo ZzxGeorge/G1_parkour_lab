@@ -227,7 +227,8 @@ def _sizes(args, cfg, config, out):
     return 0
 
 
-def _terrain(args, cfg, config, plan, out):
+def _terrain(args, cfg, config, plan, out, *, auto_arcs=True, prior=()):
+    """The paired sweep appends the union of both models' arc probes to each run."""
     previous = list(sources(args.reuse_dir, config))
     paired = {}
     if args.a1_dir:
@@ -238,14 +239,14 @@ def _terrain(args, cfg, config, plan, out):
         paired = matched_rows(candidates, plan, comparison=True)
         config["a1"] = dict(directory=str(a1), checkpoint=old["checkpoint"], paired=len(paired))
         print(f"Paired {len(paired)} E7 starts with {a1}")
-    out.mkdir(parents=True)
+    out.mkdir(parents=True, exist_ok=bool(prior))
     for sub in ("failures", "successes", "figures"):
-        (out / sub).mkdir()
+        (out / sub).mkdir(exist_ok=bool(prior))
     print(f"Run directory: {out}\nCheckpoint: {config['checkpoint']}\nSHA-256: {config['sha256']}", flush=True)
     print(f"{len(plan)} scheduled terrain trials before optional arc probes.", flush=True)
     ev.save_json(out / "config.json", config)
     ev.save_json(out / "plan.json", plan)
-    completed = {}
+    completed = {r["trial_id"]: r for r in prior}
 
     def record(row):
         key = row["trial_id"]
@@ -272,15 +273,16 @@ def _terrain(args, cfg, config, plan, out):
         if failed:
             raise RuntimeError(f"Pairing or event timing mismatch, no paired statistics: {failed[:5]}")
 
-    if plan:
-        workers = min(args.workers, len(plan))
+    pending = [c for c in plan if c["trial_id"] not in completed]
+    if pending:
+        workers = min(args.workers, len(pending))
         with (mp.get_context("spawn").Pool(workers, initializer=ev.init_worker) if workers > 1 else nullcontext()) as pool:
             # Smoke cases remain in the final sample. Do not run them twice.
-            batch([c for c in plan if c["repetition"] <= 2], pool)
+            batch([c for c in pending if c["repetition"] <= 2], pool)
             print("Initial prefix and command checks passed.", flush=True)
             if args.trials > 2:
-                batch([c for c in plan if c["repetition"] > 2], pool)
-            extra = arc_followups(cfg, list(completed.values()))
+                batch([c for c in pending if c["repetition"] > 2], pool)
+            extra = arc_followups(cfg, list(completed.values())) if auto_arcs else []
             if extra:
                 print(f"Paired turn recovery dropped. Adding {len(extra)} arc trials.", flush=True)
                 plan.extend(extra)

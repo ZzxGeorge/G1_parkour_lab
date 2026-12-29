@@ -14,32 +14,58 @@ from .v33c_report import _fmt, _num
 
 
 def size_plan(cfg, *, include_e7=False):
-    """Remap only the DOWN jitter interval that cannot fit between both edges."""
+    """Original C.2 quick grid, including chains only on shorter boxes."""
+    plan = _size_trials(cfg, full=False)
+    if include_e7:
+        plan.extend(c for c in plan_cases(cfg, ("e7",)) if c["h_up"] in GROUPS["regular"])
+    return plan
+
+
+def full_size_plan(cfg):
+    """18 rectangles, each with independent UP, DOWN and uninterrupted forward traversal."""
+    return _size_trials(cfg, full=True)
+
+
+def _size_trials(cfg, *, full):
     from instinct_rl.composable_parkour.mirror_terrain import box_geometry
 
     (l0, w0), _ = box_geometry()
+    # Preserve the first nine slot IDs for earlier size runs and failure replay.
     grid = ((3., 3.), (1.5, 3.), (1., 3.), (3., 1.), (l0, 3.), (3., w0),
             (l0, w0), (1., 1.2), (1.25, 1.35))
+    if full:
+        grid += ((2., 3.), (1.25, 3.), (.85, 3.), (3., 2.), (3., 1.5), (3., 1.2),
+                 (1.5, 1.5), (.85, 1.15), (2.2, 1.3))
     noise = np.random.default_rng(cfg.seed).uniform(-1., 1., (cfg.trials, 3)).tolist()
     plan = []
     for slot, (length, width) in enumerate(grid):
-        label = "extrapolation" if width < w0 else "held_out" if (length, width) == (1.25, 1.35) else "grid"
+        axis = ("standard", "length", "width", "both")[int(length != 3.) + 2 * int(width != 3.)]
+        in_range = l0 <= length <= 3. and w0 <= width <= 3.
+        # C.2 unlocks the full 4x4 Cartesian product. Off-grid pairs are
+        # held out jointly; single-axis interpolation has its own cohort.
+        if not in_range:
+            label = "extrapolation"
+        elif length in (3., 1.5, 1., l0) and width in (3., 1.5, 1.2, w0):
+            label = "grid"
+        else:
+            label = "held_out" if axis == "both" else "interpolation"
         for direction in ("UP", "DOWN"):
             base = dict(condition=f"{length:.4g} x {width:.4g} {direction}", direction=direction,
                         experiment=2 if length == 3. and width < 3. else 1, length=length, width=width,
                         platform_thickness=.75, angle_deg=0., exit_edge="+X", h_up=H0, h_down=H0, size_group=label)
+            if full:
+                base.update(size_axis=axis, size_in_range=in_range)
             spawn = cfg
+            # Preserve existing starts whenever the entire jitter interval fits.
             if direction == "DOWN" and length / 2 - cfg.spawn_margin < cfg.distance_jitter:
                 spawn = replace(cfg, exit_distance=length / 2, distance_jitter=length / 2 - cfg.spawn_margin)
             for rep, sample in enumerate(noise, 1):
                 start = dict(base, repetition=rep, **_initial_state(spawn, base, sample))
                 prefix = f"S{slot:02d}-{direction}-{rep:04d}"
                 plan.append(_case(cfg, start, "sizes", "stop" if direction == "UP" else "walk", prefix))
-                if direction == "UP" and length < 3.:
+                if direction == "UP" and (full or length < 3.):
                     plan.append(_case(cfg, start, "sizes", "short_chain", prefix, direction="CHAIN",
                                       condition=f"{length:.4g} x {width:.4g} CHAIN"))
-    if include_e7:
-        plan.extend(c for c in plan_cases(cfg, ("e7",)) if c["h_up"] in GROUPS["regular"])
     return plan
 
 
@@ -54,6 +80,9 @@ def _fields(row):
                 unexpected_exit=bool(row["unexpected_exit"]) if stop and row["recovered"] else None,
                 up_recovery=bool(row["up_recovered"]) if row["direction"] != "DOWN" else None,
                 reached_exit_given_up=bool(row["reached_exit"]) if row["suite"] == "e7" and row["up_recovered"] else None,
+                edge_yaw_deg=row.get("edge_yaw_deg"), recovery_yaw_deg=row.get("recovery_yaw_deg"),
+                stop_yaw_deg=row.get("stop_yaw_deg") if full else None,
+                stop_lateral_m=row.get("stop_lateral_m") if full else None,
                 stop_displacement_m=row["displacement_m"] if full else None,
                 stop_signed_yaw_deg=row["heading_change_deg"] if full else None)
 

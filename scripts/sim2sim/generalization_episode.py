@@ -23,6 +23,7 @@ def run_trial(robot, policy, cfg, case, render=None):
                                (cfg.down_budget_s if down else cfg.up_budget_s)) / DT)
     route = motion = None
     motion_s = None
+    recovery_yaw_deg = None
     failure = ""
     step = 0
     # An ascent recovery only changes the next command. The same robot, Actor
@@ -89,6 +90,9 @@ def run_trial(robot, policy, cfg, case, render=None):
             if direction == "UP_MOTION":
                 sequence = platform_sequence(case, cfg.speed, pos)
             elif direction == "UP":
+                # This post-step pose is the exact physical recovery event.
+                # The first zero command is consumed on the next control tick.
+                recovery_yaw_deg = math.degrees(yaw)
                 sequence = [("stop", cfg.post_s, STOP)]
             else:
                 sequence = [("walk", cfg.post_s, forward)]
@@ -122,4 +126,14 @@ def run_trial(robot, policy, cfg, case, render=None):
     else:
         row.update(xy_error_mps=None, yaw_error_radps=None, displacement_m=None, path_length_m=None, heading_change_deg=None,
                    heading_travel_deg=None, segment_results=[])
+    if direction == "UP" and case.get("suite") in ("c3", "sizes"):
+        # A fall/exit can leave a partial Movement.result(). Keep its raw
+        # telemetry but never count it as an observation at 1.2 seconds.
+        full = motion is not None and motion.done
+        row.update(recovery_yaw_deg=recovery_yaw_deg,
+                   stop_yaw_deg=row["end_yaw_deg"] if full else None,
+                   stop_signed_yaw_deg=row["heading_change_deg"] if full else None,
+                   stop_displacement_m=row["displacement_m"] if full else None,
+                   # Platforms face +X. Use the fixed +Y axis, not a rotating body frame.
+                   stop_lateral_m=row["end_y"] - motion.origin[1] if full else None)
     return row

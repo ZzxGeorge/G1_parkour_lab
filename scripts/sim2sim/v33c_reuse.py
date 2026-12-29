@@ -53,7 +53,14 @@ def matched_rows(runs, plan, *, comparison=False):
             if not case or case["trial_id"] in matched:
                 continue
             if "suite" in source:
-                if old.get("schema") != SCHEMA or source != case:
+                # Adding E7 height pairs changes enumeration, and size sweeps
+                # add cohort labels. Neither changes the physical rollout.
+                ignore = {"trial_id", "prefix_id"} if case["suite"] == "e7" else set()
+                if case["suite"] == "sizes":
+                    ignore = {"size_axis", "size_in_range", "size_group"}
+                if old.get("schema") != SCHEMA or any(
+                    source.get(k) != case.get(k) for k in (source.keys() | case.keys()) - ignore
+                ):
                     continue
             elif case["suite"] not in ("e6", "e7"):
                 continue
@@ -65,6 +72,10 @@ def matched_rows(runs, plan, *, comparison=False):
                 continue
             row = read_json(path)
             if any(row.get(k) != v for k, v in source.items()):
+                continue
+            # A partial stop cannot be reconstructed from the final pose alone.
+            if (case["suite"] in ("sizes", "c3") and case["direction"] == "UP"
+                    and row.get("up_recovered") and not {"recovery_yaw_deg", "stop_lateral_m"} <= row.keys()):
                 continue
             # Previous A.1 annotations are external to the policy rollout.
             row = {k: v for k, v in row.items() if not k.startswith("a1_")}
