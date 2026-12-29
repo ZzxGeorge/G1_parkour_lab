@@ -189,7 +189,11 @@ class G1:
         # recompute and limit the torque at each of the four physics substeps.
         self.last_action[:] = action
         self.data.ctrl[self.drives] = DEFAULT_Q + action
-        mj.mj_step(self.model, self.data, nstep=SUBSTEPS)
+        self._advance_physics()
         mj.mj_forward(self.model, self.data)  # refresh body transforms at the new time
         if self.data.warning.number.any() or not np.isfinite(self.data.qvel).all():
             raise RuntimeError(f"MuJoCo warning at t={self.data.time:.3f}s: {self.data.warning.number}")
+
+    def _advance_physics(self):
+        # The camera player needs the intermediate 5 ms poses.
+        mj.mj_step(self.model, self.data, nstep=SUBSTEPS)

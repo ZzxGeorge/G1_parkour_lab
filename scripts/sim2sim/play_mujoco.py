@@ -113,6 +113,8 @@ def run_player(parser, *, title, experiments, policy_loader, robot_factory, head
         path = select_checkpoint(args.checkpoint, experiments=experiments, title=title)
         print(f"Checkpoint: {path}", flush=True)
         policy = policy_loader(path)
+        if hasattr(policy, "metadata"):
+            args.policy_metadata = policy.metadata
         max_forward = getattr(policy, "max_forward", MAX_LIMITS[0])
         if not (-MAX_REVERSE <= vx <= max_forward and abs(vy) <= MAX_LIMITS[1] and abs(wz) <= MAX_LIMITS[2]):
             parser.error(f"Command outside limits: vx [-0.7,{max_forward}], vy +/-0.7, wz +/-1.57.")

@@ -82,6 +82,7 @@ v321_task = "Instinct-Composable-Stage3-V321-PPO-995D-G1-v0"
 v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
 v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
+stage4a_task = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
 finetune_flags = {
     v32_task: "finetune_from_v31", v321_task: "finetune_from_v32",
     v33a1_task: "finetune_from_v321", v33b_task: "finetune_from_v33a1",
@@ -114,7 +115,7 @@ if "LOCAL_RANK" in os.environ:
     args_cli.distributed = True
 
 # always enable cameras to record video
-if args_cli.video or (args_cli.task or "").startswith((
+if args_cli.video or args_cli.task == stage4a_task or (args_cli.task or "").startswith((
     "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO"
 )):
     args_cli.enable_cameras = True
@@ -263,7 +264,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
-        if joint_task and os.path.isfile(os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
+        if (joint_task or args_cli.task == stage4a_task) and os.path.isfile(
+                os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
             resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         elif os.path.isabs(agent_cfg.load_run):
             resume_path = get_checkpoint_path(
@@ -271,7 +273,21 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    if args_cli.task in finetune_flags:
+    if args_cli.task == stage4a_task:
+        from instinct_rl.composable_parkour.depth_stage4a import apply_camera_settings, student_metadata
+        from instinctlab.tasks.shadowing.perceptive.config.g1.composable_depth_stage4a_cfg import camera_metadata
+
+        teacher = agent_cfg.algorithm.teachers[0]
+        if agent_cfg.resume:
+            saved = torch.load(resume_path, map_location="cpu", weights_only=True, mmap=True)
+            apply_camera_settings(env_cfg, student_metadata(saved))
+            teacher["checkpoint"] = args_cli.teacher_checkpoint or saved["stage4a_teacher"]["checkpoint"]
+            del saved
+        teacher["checkpoint"] = os.path.abspath(os.path.expanduser(teacher["checkpoint"]))
+        if not os.path.isfile(teacher["checkpoint"]):
+            raise FileNotFoundError(f"Stage 4A C.2 teacher not found: {teacher['checkpoint']}")
+        agent_cfg.algorithm.camera_metadata = camera_metadata(env_cfg)
+    elif args_cli.task in finetune_flags:
         from instinct_rl.composable_parkour import v32_checkpoint
 
         configure = {

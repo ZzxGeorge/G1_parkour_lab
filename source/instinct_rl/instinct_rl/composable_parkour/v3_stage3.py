@@ -1,5 +1,6 @@
 """V3 has two action modes, independent of the fixed LOCO / UP / DOWN PPO groups."""
 
+from collections import namedtuple
 from dataclasses import dataclass, field
 
 import torch
@@ -10,6 +11,11 @@ from .transition_stage3 import TransitionState
 from .v3_commands import V3CommandCfg, V3Commands
 from .v3_metrics import V3Metrics, command_response
 from .v3_reference import V3Reference, V3ReferenceCfg
+
+
+_StepEvents = namedtuple(
+    "_StepEvents", "core post recover finish completed failed fall wrong timeout unintended error_xy error_yaw response direction"
+)
 
 
 @dataclass
@@ -104,8 +110,8 @@ class V3State(JointTransitionState):
     def _record_locomotion(self, command, error_xy, error_yaw, signals, fall):
         """Optional diagnostics with the command used for this physics step."""
 
-    def advance(self, s, top, heading, measured, command, regularizers):
-        """Score the outgoing decision exactly once, before automatic resets."""
+    def _advance_events(self, s, top, heading, measured, command):
+        """Advance once before auto-reset. DAgger shares these events without PPO rewards or statistics."""
         # Snapshot the action's mode. _transfer also latches physical milestones
         # for older tasks, but its contact events must never start the V3 clock.
         core = self.started & ~self.recovered
@@ -144,7 +150,12 @@ class V3State(JointTransitionState):
         unintended = ~self.loco & ~self.started & (self.reached | self.crossed | (self.xy[:, 0] > 0.))
         timeout = (self.tick >= self.deadline) & ~self.recovered & ~failed & ~cancelled_end
         self.done.copy_(failed | timeout | finish | cancelled_end | unintended)
+        return _StepEvents(core, post, recover, finish, completed, failed, fall, wrong, timeout, unintended,
+                           error_xy, error_yaw, response, direction)
 
+    def advance(self, s, top, heading, measured, command, regularizers):
+        (core, post, recover, finish, completed, failed, fall, wrong, timeout, unintended,
+         error_xy, error_yaw, response, direction) = self._advance_events(s, top, heading, measured, command)
         # The last valid post-action reference can score only once. Continuing
         # after it keeps CORE regularization and physical recovery, never Walk BC.
         index = self.reference.start + self.core_ticks

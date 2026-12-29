@@ -393,12 +393,15 @@ class ComposableHeightEnv(InstinctRlEnv):
                 obs.active_terms[group], obs.group_obs_term_dim[group], strict=True,
             ))
 
+        self._validate_observations(schema)
+        action = self.action_manager.get_term("joint_pos")
+        if tuple(action._joint_names) != G1_JOINT_ORDER or self.action_manager.total_action_dim != 29:
+            raise RuntimeError("Expected the G1 Rev10 joint order.")
+
+    def _validate_observations(self, schema):
         if schema("policy") != STUDENT_SCHEMA:
             raise RuntimeError(f"Unexpected height student input: {schema('policy')}")
         if not self.cfg.student_only:
             if schema("teacher_loco") != AMP_POLICY_TERMS or sum(d for _, d in schema("teacher_mirror")) != 448:
                 raise RuntimeError("Expected native Fusion (368) and Mirror (448) inputs.")
-        action = self.action_manager.get_term("joint_pos")
-        if tuple(action._joint_names) != G1_JOINT_ORDER or self.action_manager.total_action_dim != 29:
-            raise RuntimeError("Expected the G1 Rev10 joint order.")
         print(f"[Height DAgger] policy={STUDENT_DIM}D, action=29, student_only={self.cfg.student_only}")

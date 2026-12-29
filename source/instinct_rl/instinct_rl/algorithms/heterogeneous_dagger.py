@@ -266,7 +266,7 @@ class HeterogeneousMultiExpertDagger(PPO):
         self.student_init_checkpoint = student_init_checkpoint
         self.policy_normalizer_mode = policy_normalizer_mode
         self.buffer_dilation_ratio = float(buffer_dilation_ratio)
-        self.teacher_adapters = [TeacherAdapter(spec, device) for spec in self.specs]
+        self.teacher_adapters = [self._make_teacher(spec, device) for spec in self.specs]
         self._student_initial_state = None
         if student_init_checkpoint:
             checkpoint = Path(student_init_checkpoint).expanduser()
@@ -290,6 +290,10 @@ class HeterogeneousMultiExpertDagger(PPO):
                 )
             self.actor_critic.actor.load_state_dict(actor_state, strict=True)
             print(f"[student] initialized actor only from {checkpoint}")
+
+    @staticmethod
+    def _make_teacher(spec, device):
+        return TeacherAdapter(spec, device)
 
     def configure_action_contract(self, env):
         action_term = env.unwrapped.action_manager.get_term("joint_pos")
@@ -354,10 +358,7 @@ class HeterogeneousMultiExpertDagger(PPO):
                 f"Student observation order/dimensions differ: {actual} != {expected}"
             )
 
-    def init_storage(
-        self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards=1
-    ):
-        self._validate_student_obs_format(obs_format)
+    def _validate_route_format(self, obs_format):
         if (
             self.route_obs_group not in obs_format
             or self.valid_mask_obs_group not in obs_format
@@ -374,6 +375,12 @@ class HeterogeneousMultiExpertDagger(PPO):
                 raise KeyError(f"Missing teacher loss-weight group '{self.loss_weight_obs_group}'.")
             if get_subobs_size(obs_format[self.loss_weight_obs_group]) != 1:
                 raise ValueError("Teacher loss-weight observation must have width 1.")
+
+    def init_storage(
+        self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards=1
+    ):
+        self._validate_student_obs_format(obs_format)
+        self._validate_route_format(obs_format)
         for spec in self.specs:
             if spec.obs_group not in obs_format:
                 raise KeyError(f"Missing teacher observation group '{spec.obs_group}'.")
@@ -438,6 +445,22 @@ class HeterogeneousMultiExpertDagger(PPO):
             raise ValueError("Teacher valid mask must contain only 0 or 1.")
         return route, valid.bool()
 
+    def _label_actions(self, obs_pack, student_action):
+        batch_size = student_action.shape[0]
+        route, valid = self._route_and_valid(obs_pack, batch_size)
+        labels = torch.zeros_like(student_action)
+        for spec, teacher in zip(self.specs, self.teacher_adapters):
+            selected = (route == spec.route_id) & valid
+            if not selected.any():
+                continue
+            teacher_obs = obs_pack[spec.obs_group].to(self.device)
+            if teacher_obs.shape != (batch_size, spec.expected_obs_dim):
+                raise ValueError(
+                    f"Bad shape for teacher group '{spec.obs_group}': {tuple(teacher_obs.shape)}"
+                )
+            labels[selected] = teacher.act(teacher_obs[selected])
+        return labels, route, valid
+
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
         if obs_pack is None:
             raise KeyError(
@@ -457,7 +480,7 @@ class HeterogeneousMultiExpertDagger(PPO):
         self.transition.action_mean = student_action
         self.transition.action_sigma = self.actor_critic.action_std.detach()
         self.transition.actions_log_prob = obs.new_zeros(obs.shape[0])
-        route, valid = self._route_and_valid(obs_pack, obs.shape[0])
+        labels, route, valid = self._label_actions(obs_pack, student_action)
         if self.loss_weight_obs_group is None:
             loss_weight = obs.new_ones(obs.shape[0])
         else:
@@ -466,18 +489,6 @@ class HeterogeneousMultiExpertDagger(PPO):
                 raise ValueError("Teacher loss weights must be finite, one per environment.")
             if not (loss_weight > 0).all():
                 raise ValueError("Teacher loss weights must be positive.")
-        labels = torch.zeros_like(student_action)
-        for spec, teacher in zip(self.specs, self.teacher_adapters):
-            selected = (route == spec.route_id) & valid
-            if not selected.any():
-                continue
-            teacher_obs = obs_pack[spec.obs_group].to(self.device)
-            if teacher_obs.shape != (obs.shape[0], spec.expected_obs_dim):
-                raise ValueError(
-                    f"Bad shape for teacher group '{spec.obs_group}': {tuple(teacher_obs.shape)}"
-                )
-            labels[selected] = teacher.act(teacher_obs[selected])
-
         rollin_prob = self._teacher_rollin_prob()
         if rollin_prob == 0.0:
             rollin = torch.zeros_like(valid)

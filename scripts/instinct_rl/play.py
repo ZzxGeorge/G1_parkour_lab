@@ -23,6 +23,9 @@ parser.add_argument(
 parser.add_argument("--num_envs", type=int, default=None, help="Number of environments to simulate.")
 parser.add_argument("--seed", type=int, default=None, help="Seed environment startup randomization for playback.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
+parser.add_argument("--play_group", choices=("all", "loco", "up", "down"), default="all",
+                    help="Stage 4A natural-start playback group.")
+parser.add_argument("--show_depth_camera", action="store_true", help="Preview the Stage 4A student's four depth inputs.")
 parser.add_argument(
     "--stage2_approach_box",
     action="store_true",
@@ -176,7 +179,7 @@ if args_cli.keyboard_control:
     args_cli.num_envs = 1
 # always enable cameras to record video
 if args_cli.video or (args_cli.task or "").startswith((
-    "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO"
+    "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO", "Instinct-Composable-Stage4A-Depth"
 )):
     args_cli.enable_cameras = True
 
@@ -274,7 +277,11 @@ def main():
     log_root_path = os.path.join("logs", "instinct_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     agent_cfg.load_run = args_cli.load_run
-    if agent_cfg.load_run is not None:
+    stage4a = args_cli.task == "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0"
+    if stage4a and args_cli.checkpoint and os.path.isfile(args_cli.checkpoint):
+        resume_path = os.path.abspath(args_cli.checkpoint)
+        log_dir = os.path.dirname(resume_path)
+    elif agent_cfg.load_run is not None:
         print(f"[INFO] Loading experiment from directory: {log_root_path}")
         if os.path.isabs(agent_cfg.load_run):
             resume_path = get_checkpoint_path(
@@ -297,6 +304,15 @@ def main():
         env_cfg = load_yaml(os.path.join(log_dir, "params", "env.yaml"))
     env_cfg = cli_args.update_env_cfg(env_cfg, args_cli)
     cli_args.configure_mirror_frame(env_cfg, args_cli, resume_path if agent_cfg.load_run is not None else None)
+    if stage4a:
+        from instinct_rl.composable_parkour.depth_stage4a import apply_camera_settings, load_student
+
+        if args_cli.env_cfg or args_cli.agent_cfg or args_cli.exportonnx or args_cli.aux_reward or args_cli.sample:
+            raise ValueError("Use the deterministic Stage 4A Play config. For TorchScript use export_depth_6612.py.")
+        policy, metadata = load_student(resume_path, env_cfg.sim.device)
+        apply_camera_settings(env_cfg, metadata)
+        env_cfg.play_group = args_cli.play_group
+        env_cfg.show_depth_camera = args_cli.show_depth_camera
     # Playback can also use the training task ID or a saved training config.
     # Keep the overlay disabled in training, but enable it here for depth PPO/DAgger.
     if isinstance(env_cfg, dict):
@@ -511,17 +527,18 @@ def main():
             flush=True,
         )
 
-    # load previously trained model
-    ppo_runner = OnPolicyRunner(env, agent_cfg_dict, log_dir=None, device=agent_cfg.device)
-    if agent_cfg.load_run is not None:
-        print(f"[INFO]: Loading model checkpoint from: {resume_path}")
-        ppo_runner.load(resume_path)
-
-    # obtain the trained policy for inference
-    if args_cli.sample:
-        policy = ppo_runner.alg.actor_critic.act
+    if stage4a:
+        # Stage 4A uses the same standalone module as MuJoCo, without an optimizer or teacher.
+        env.reset()
     else:
-        policy = ppo_runner.get_inference_policy(device=env.unwrapped.device)
+        ppo_runner = OnPolicyRunner(env, agent_cfg_dict, log_dir=None, device=agent_cfg.device)
+        if agent_cfg.load_run is not None:
+            print(f"[INFO]: Loading model checkpoint from: {resume_path}")
+            ppo_runner.load(resume_path)
+        if args_cli.sample:
+            policy = ppo_runner.alg.actor_critic.act
+        else:
+            policy = ppo_runner.get_inference_policy(device=env.unwrapped.device)
 
     takeover_teacher = None
     takeover_robot_ankle_ids = None

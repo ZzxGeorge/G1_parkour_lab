@@ -42,6 +42,9 @@ def _state_hash(robot, contacts):
     digest = hashlib.sha256(state)
     for values in (robot.last_action, *robot.history, contacts.loaded):
         digest.update(values.tobytes())
+    depth = getattr(robot, "depth_history", None)
+    if depth is not None:
+        digest.update(depth.tobytes())
     digest.update(repr((contacts.double, contacts.walking, contacts.flight, contacts.top_seen,
                         contacts.events())).encode())
     return digest.hexdigest()

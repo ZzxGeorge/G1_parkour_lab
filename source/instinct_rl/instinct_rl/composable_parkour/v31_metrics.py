@@ -38,7 +38,7 @@ class V31Metrics(V3Metrics):
             self.first_contact[:, ids] = 0
 
     @torch.inference_mode()
-    def record_up(self, stage, state, core, tracked, ref, recover, finish, completed, fall, wrong, core_timeout):
+    def latch_contacts(self, stage, state, core):
         # Use the same top-face and vertical force tests as the physical transfer.
         # Tick 0 is reset. A later re-contact cannot reverse the observed order.
         if self.first_contact is None:
@@ -47,6 +47,10 @@ class V31Metrics(V3Metrics):
                                 state.top_load.amax(1) >= stage.limits.min_foot_n))
         first = contacts & (stage.up & core) & (self.first_contact == 0)
         self.first_contact.copy_(torch.where(first, stage.tick, self.first_contact))
+
+    @torch.inference_mode()
+    def record_up(self, stage, state, core, tracked, ref, recover, finish, completed, fall, wrong, core_timeout):
+        self.latch_contacts(stage, state, core)
         h, k, f = self.first_contact.unbind(0)
         hand, knee, foot = h > 0, k > 0, f > 0
 

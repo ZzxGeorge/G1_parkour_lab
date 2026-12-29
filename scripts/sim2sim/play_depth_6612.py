@@ -1,0 +1,46 @@
+"""Drive the standalone Stage 4A depth student in a real MuJoCo collision scene."""
+
+import argparse
+from pathlib import Path
+import sys
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+    __package__ = "sim2sim"
+
+from .play_height_995 import add_scene_arguments
+from .play_mujoco import run_player
+
+
+def load_policy(path):
+    # run_player selects the GL backend before importing MuJoCo.
+    from .depth_robot import load_depth_policy
+    return load_depth_policy(path)
+
+
+def make_robot(args):
+    from .depth_robot import DepthG1
+    from .height_robot import build_height_model
+
+    model = build_height_model(args.friction, flat=args.spawn == "flat", length=args.platform_length,
+                               width=args.platform_width, height=args.platform_height, center=args.platform_center,
+                               thickness=max(.75, args.platform_height))
+    robot = DepthG1(model, args.spawn, spawn_yaw_deg=args.spawn_yaw_deg, metadata=args.policy_metadata,
+                    show_depth_camera=args.show_depth_camera)
+    print(f"{robot.scene_label}    spawn={robot.spawn}    yaw={args.spawn_yaw_deg:g} deg    "
+          f"taps={robot.depth_taps}    latency={robot.camera.delay * 1e3:g} ms")
+    return robot
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_scene_arguments(parser)
+    parser.add_argument("--show-depth-camera", "--show_depth_camera", action="store_true",
+                        help="Display all four input frames with tap indices and capture ages.")
+    return run_player(parser, title="Stage 4A | Depth 6612D",
+                      experiments=("g1_composable_stage4a_depth_dagger_6612d",),
+                      policy_loader=load_policy, robot_factory=make_robot)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

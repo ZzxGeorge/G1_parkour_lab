@@ -55,7 +55,7 @@ def add_instinct_rl_args(parser: argparse.ArgumentParser):
     arg_group.add_argument("--load_run", type=str, default=None, help="Name of the run folder to resume from.")
     arg_group.add_argument("--checkpoint", type=str, default=None, help="Checkpoint file to resume from.")
     arg_group.add_argument("--teacher_checkpoint", type=str, default=None,
-                          help="Depth DAgger: exact unified height PPO model_*.pt path (with params/agent.yaml).")
+                          help="Depth DAgger teacher checkpoint. Stage 4A accepts a full V3.3-C.2 model_*.pt.")
     # -- logger arguments
     arg_group.add_argument(
         "--logger", type=str, default=None, choices=("tensorboard", "wandb"), help="Training logger to use."
@@ -128,7 +128,7 @@ def update_instinct_rl_cfg(agent_cfg: InstinctRlOnPolicyRunnerCfg, args_cli: arg
     teacher_path = getattr(args_cli, "teacher_checkpoint", None)
     if teacher_path is not None:
         if not getattr(agent_cfg, "requires_teacher_checkpoint", False):
-            raise ValueError("--teacher_checkpoint requires a unified depth DAgger training task.")
+            raise ValueError("--teacher_checkpoint requires a depth DAgger training task.")
         agent_cfg.algorithm.teachers[0]["checkpoint"] = os.path.abspath(os.path.expanduser(teacher_path))
     if getattr(agent_cfg, "requires_teacher_checkpoint", False) and not agent_cfg.algorithm.teachers[0]["checkpoint"]:
         raise ValueError("Pass --teacher_checkpoint /absolute/path/to/unified_ppo_run/model_XXXXX.pt.")

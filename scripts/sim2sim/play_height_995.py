@@ -41,8 +41,7 @@ def play_headless(args, path, policy, command, seconds, warmup):
     return evaluate(args, path, policy, make_robot, command, seconds, warmup)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def add_scene_arguments(parser):
     parser.add_argument("--spawn", choices=("flat", "ground", "platform"), default="ground",
                         help="No box, 2.5 m before its -X edge, or on top at the center.")
     parser.add_argument("--platform-length", type=float, default=3., help="Box extent along world X (m).")
@@ -50,6 +49,11 @@ def main():
     parser.add_argument("--platform-height", type=float, default=H0, help=f"Box height in m (default {H0}).")
     parser.add_argument("--platform-center", type=float, nargs=2, default=(0., 0.), metavar=("X", "Y"))
     parser.add_argument("--spawn-yaw-deg", type=float, default=0., help="Initial yaw, +90 faces world +Y.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_scene_arguments(parser)
     parser.add_argument("--suite", choices=("flat", "platforms", "skills"),
                         help="Headless comparison of flat commands, platform sizes or paired skill transitions.")
     parser.add_argument("--output", type=Path, help="Save headless trial metrics and command schedules as JSON.")

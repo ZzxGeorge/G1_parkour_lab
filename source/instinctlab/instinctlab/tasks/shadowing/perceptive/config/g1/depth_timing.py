@@ -72,3 +72,37 @@ class DepthDelivery:
         self.image[ids] = self.images[slot[update],ids]
         self.timestamp[ids] = newest[update]
         return self.image
+
+
+class TappedDepthHistory:
+    """History of delivered images at control times, not a camera-frame FIFO."""
+
+    def __init__(self, image, timestamp, taps=(12, 6, 2, 0)):
+        taps = tuple(taps)
+        if len(taps) != 4 or taps[-1] != 0 or any(
+            type(t) is not int or t < 0 for t in taps
+        ) or any(a <= b for a, b in zip(taps, taps[1:])):
+            raise ValueError("Expected four descending integer control-step offsets ending at 0.")
+        self.length = taps[0] + 1
+        self.taps = torch.tensor(taps, device=image.device)
+        self.cursor = 0
+        self.images = image[:, None].expand(-1, self.length, -1, -1).clone()
+        self.timestamps = timestamp[:, None].expand(-1, self.length).clone()
+        self._view = None
+
+    def reset(self, ids, image, timestamp):
+        self.images[ids] = image[:, None]
+        self.timestamps[ids] = timestamp[:, None]
+        self._view = None
+
+    def append(self, image, timestamp):
+        self.cursor = (self.cursor + 1) % self.length
+        self.images[:, self.cursor] = image
+        self.timestamps[:, self.cursor] = timestamp
+        self._view = None
+
+    def read(self):
+        if self._view is None:
+            indices = (self.cursor - self.taps) % self.length
+            self._view = (self.images.index_select(1, indices), self.timestamps.index_select(1, indices))
+        return self._view

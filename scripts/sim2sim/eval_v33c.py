@@ -6,6 +6,7 @@ from contextlib import nullcontext
 import csv
 from dataclasses import asdict
 from datetime import datetime
+from functools import partial
 from importlib.metadata import version
 import json
 import multiprocessing as mp
@@ -83,7 +84,7 @@ def _config(args, cfg, info):
                 versions={pkg: version(pkg) for pkg in ("mujoco", "torch", "numpy", "matplotlib")})
 
 
-def _execute(job, visualize=False):
+def _execute(job, visualize=False, *, executor=ev.execute):
     path, cfg, case = job
     if case["suite"] in ("c1", "c2"):
         from .v33c_commands import run_command_trial as episode
@@ -91,11 +92,11 @@ def _execute(job, visualize=False):
         from .v33c_geometry import run_geometry_trial as episode
     else:
         episode = None
-    row = ev.execute(job, visualize=visualize, episode=episode)
+    row = executor(job, visualize=visualize, episode=episode)
     if case["suite"] == "c1" and case["variant"] == "forward":
         # Uninterrupted forward is a reproducibility check, never a fifth response.
         control = dict(case, variant="baseline")
-        ref = ev.execute((path, cfg, control), episode=episode)
+        ref = executor((path, cfg, control), episode=episode)
         row["baseline_end_hash"] = ref["end_hash"]
     return row
 
@@ -227,7 +228,7 @@ def _sizes(args, cfg, config, out):
     return 0
 
 
-def _terrain(args, cfg, config, plan, out, *, auto_arcs=True, prior=()):
+def _terrain(args, cfg, config, plan, out, *, auto_arcs=True, prior=(), executor=ev.execute):
     """The paired sweep appends the union of both models' arc probes to each run."""
     previous = list(sources(args.reuse_dir, config))
     paired = {}
@@ -265,7 +266,8 @@ def _terrain(args, cfg, config, plan, out, *, auto_arcs=True, prior=()):
         # Each worker caches a single compiled MJCF scene.
         jobs.sort(key=lambda j: (j[2]["length"], j[2]["width"], j[2]["h_up"], j[2]["h_down"],
                                  j[2]["experiment"] == 7))
-        for row in (pool.imap_unordered(_execute, jobs) if pool else map(_execute, jobs)):
+        execute = partial(_execute, executor=executor)
+        for row in (pool.imap_unordered(execute, jobs) if pool else map(execute, jobs)):
             record(row)
         checks = check_prefixes(completed.values())
         ev.save_json(out / "prefix_checks.json", checks)

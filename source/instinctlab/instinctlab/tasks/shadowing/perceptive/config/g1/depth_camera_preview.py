@@ -10,6 +10,7 @@ class DepthCameraPreview:
 
         self.env_ids = env_ids
         self.providers = []
+        self.labels = []
         columns = min(2, len(env_ids))
         rows = (len(env_ids) + columns - 1) // columns
         self.window = ui.Window("Depth Camera", width=330 * columns, height=250 * rows + 45)
@@ -22,7 +23,7 @@ class DepthCameraPreview:
                             provider = ui.ByteImageProvider()
                             self.providers.append(provider)
                             with ui.VStack(spacing=2):
-                                ui.Label(f"Env {env_ids[i]} | {labels[i]}", height=20)
+                                self.labels.append(ui.Label(f"Env {env_ids[i]} | {labels[i]}", height=20))
                                 ui.ImageWithProvider(provider, height=210,
                                                      fill_policy=ui.IwpFillPolicy.IWP_PRESERVE_ASPECT_FIT)
 
@@ -39,3 +40,4 @@ class DepthCameraPreview:
             self.window.destroy()
             self.window = None
         self.providers.clear()
+        self.labels.clear()

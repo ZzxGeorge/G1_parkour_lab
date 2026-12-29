@@ -92,6 +92,24 @@ def _velocity_arrows(scene, robot, command, measured):
         scene.ngeom += 1
 
 
+def _draw_depth(robot, width, height, context):
+    """Read-only preview of the four delayed policy frames, oldest first."""
+    frames, ages = robot.depth_preview()
+    h, w = frames.shape[1:3]
+    scale = min(4, width // (w * 3), (height // len(ages) - 34) // h)
+    if scale < 1:
+        return
+    left = width - w * scale - 8
+    for i, (image, tap, age) in enumerate(zip(frames, robot.depth_taps, ages)):
+        bottom = height - (i + 1) * (h * scale + 34)
+        rect = mj.MjrRect(left, bottom, w * scale, h * scale)
+        pixels = image[::-1].repeat(scale, axis=0).repeat(scale, axis=1)
+        mj.mjr_drawPixels(pixels.ravel(), None, rect, context)
+        label = mj.MjrRect(left - 150, bottom + h * scale, w * scale + 150, 34)
+        mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPRIGHT, label,
+                       f"t-{tap}   {age:.0f} ms", "", context)
+
+
 def _draw(window, robot, camera, scene, option, context, keyboard, command):
     width, height = glfw.get_framebuffer_size(window)
     if width == 0 or height == 0:
@@ -124,6 +142,8 @@ def _draw(window, robot, camera, scene, option, context, keyboard, command):
         help_text += f"\nG ground    T platform    Reset location: {keyboard.spawn}"
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_TOPLEFT, rect, info, "", context)
     mj.mjr_overlay(mj.mjtFont.mjFONT_NORMAL, mj.mjtGridPos.mjGRID_BOTTOMLEFT, rect, help_text, "", context)
+    if getattr(robot, "show_depth_camera", False):
+        _draw_depth(robot, width, height, context)
     glfw.swap_buffers(window)
 
 
