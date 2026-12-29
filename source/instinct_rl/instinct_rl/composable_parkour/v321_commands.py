@@ -103,11 +103,14 @@ class V321Commands(V3Commands):
         self.composite[ids] = command
 
         active = (method != 0) & (starts.source != REF)
-        planned, join, fallback = approach_geometry(starts, s.trigger_distance[ids], command, active, cfg, u[6])
+        planned, join, fallback = self._plan_approach(ids, starts, command, active, u[6])
         self.join_x[ids] = join
         self.on_arc[ids] = ~active | (join <= -starts.distance + 1.e-5)
         self.arc_fallback[ids] = fallback
         return planned
+
+    def _plan_approach(self, ids, starts, command, active, sample):
+        return approach_geometry(starts, self.stage.trigger_distance[ids], command, active, self.cfg, sample)
 
     def reset(self, ids):
         # Reuse the intent and plan already chosen by draw(). The actual start

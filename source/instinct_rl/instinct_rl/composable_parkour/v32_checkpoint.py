@@ -16,7 +16,7 @@ def sync_scene(cfg):
 
 
 def check_source(state, version="v31"):
-    name = {"v31": "V3.1", "v32": "V3.2", "v321": "V3.2.1", "v33a1": "V3.3-A.1"}[version]
+    name = {"v31": "V3.1", "v32": "V3.2", "v321": "V3.2.1", "v33a1": "V3.3-A.1", "v33b": "V3.3-B"}[version]
     if state.get(f"stage3_{version}_version") != 1:
         raise ValueError(f"--finetune_from_{version} requires a complete Stage 3 {name} checkpoint.")
     warm = state.get("critic_warmup_state", {})
@@ -45,7 +45,7 @@ def _inherit(cfg, algo, saved, overrides, previous):
     elif previous == "v32":
         # The six-entry tuple and fixed pivot speed are obsolete in V3.2.1.
         skip.update(("env.v3.commands.core_probs", "env.v3.commands.yaw_rps"))
-    elif previous in ("v321", "v33a1"):
+    elif previous in ("v321", "v33a1", "v33b"):
         # Keep the target learning rate even when restoring Adam moments.
         skip.update(("agent.algorithm.learning_rate", "env.group_fractions"))
 
@@ -54,13 +54,13 @@ def _inherit(cfg, algo, saved, overrides, previous):
                 for k, v in values.items() if path + k not in skip}
 
     env = selected(saved["env"], "env.")
-    if previous in ("v321", "v33a1"):
+    if previous in ("v321", "v33a1", "v33b"):
         # _restore assigns a dict as a unit. Retain explicitly overridden keys.
         commands = env.get("v3", {}).get("commands", {})
         if "core_probs" in commands:
             commands["core_probs"] = {**cfg.v3.commands.core_probs, **commands["core_probs"]}
     _restore(cfg, env)
-    if previous in ("v32", "v321", "v33a1"):
+    if previous in ("v32", "v321", "v33a1", "v33b"):
         _restore(algo, selected(saved["algorithm"], "agent.algorithm."))
     # The ring cursor and allocation belong to the source dataset.
     algo.replay_capacity = saved["algorithm"]["replay_capacity"]
@@ -80,6 +80,10 @@ def configure_v33a1(cfg, agent, *, source=None, resume=None, overrides=()):
 
 def configure_v33b(cfg, agent, *, source=None, resume=None, overrides=()):
     _configure(cfg, agent, source, resume, overrides, "v33a1", "v33b", "V3.3-B")
+
+
+def configure_v33c2(cfg, agent, *, source=None, resume=None, overrides=()):
+    _configure(cfg, agent, source, resume, overrides, "v33b", "v33c2", "V3.3-C.2")
 
 
 def _bind_reference(ref):
@@ -123,14 +127,20 @@ def _configure(cfg, agent, source, resume, overrides, previous, current, name):
     if source:
         _inherit(cfg, algo, saved, overrides, previous)
     else:
-        if current == "v33b" and any(arg.lstrip("+").startswith("env.v3.reference.ik_path=") for arg in overrides):
+        if current in ("v33b", "v33c2") and any(
+            arg.lstrip("+").startswith("env.v3.reference.ik_path=") for arg in overrides
+        ):
             # Relocation changes only the file path. Preserve the original digest and mode.
             saved["env"]["v3"]["reference"].pop("ik_path")
         _restore(cfg, saved["env"])
         _restore(algo, saved["algorithm"])
-    if current == "v33b":
+    if current in ("v33b", "v33c2"):
         # Some wrappers reset before runner.load() restores the rest of the counters.
-        cfg.height_initial_levels = (0, 0) if source else tuple(state["transition_state"]["height"]["levels"])
+        course = state["transition_state"]
+        cfg.height_initial_levels = (0, 0) if source and current == "v33b" else tuple(course["height"]["levels"])
+        if current == "v33c2":
+            cfg.entry_initial_levels = tuple(map(int, course["levels"]))
+            cfg.size_initial_levels = (0, 0) if source else tuple(course["size"]["levels"])
         _bind_reference(cfg.v3.reference)
     agent.init_checkpoint = algo.fusion_checkpoint = None
     algo.critic_warmup_iterations = 0
@@ -157,10 +167,15 @@ def migrate_v33a1(state, path, alg):
     return _migrate(state, path, alg, "v33a1", "v33b")
 
 
+def migrate_v33b(state, path, alg):
+    return _migrate(state, path, alg, "v33b", "v33c2")
+
+
 def _migrate(state, path, alg, previous, current):
     """Translate the header and run-local state without cloning large model or replay tensors."""
     check_source(state, previous)
     # A fresh stage supplies empty windows, current window size and new row assignments.
+    # C.2 height levels already come from B via configure_v33c2, including fixed-level overrides.
     transition = alg.stage.state_dict()
     saved = state["transition_state"]
     transition["levels"] = saved["levels"]

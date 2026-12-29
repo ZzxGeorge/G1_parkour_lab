@@ -102,6 +102,6 @@ def _load_actor(path, obs_dim, check_contract):
         return action
 
     # Keep legacy player limits for older policies, including V3.1 comparisons.
-    if any(state.get(f"stage3_{version}_version") == 1 for version in ("v32", "v321", "v33a1", "v33b")):
+    if any(state.get(f"stage3_{version}_version") == 1 for version in ("v32", "v321", "v33a1", "v33b", "v33c2")):
         predict.max_forward = 1.2
     return predict

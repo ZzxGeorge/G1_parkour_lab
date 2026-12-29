@@ -22,7 +22,7 @@ class CurrentReference(MotionReferenceManager):
         return self.data
 
 
-def _configure_platforms(scene, settings):
+def _configure_platforms(scene, settings, *, template=None, thickness=None):
     from isaaclab.assets import RigidObjectCollectionCfg
     from isaaclab.sensors.ray_caster import MultiMeshRayCasterCfg
 
@@ -30,9 +30,9 @@ def _configure_platforms(scene, settings):
     targets = ["/World/ground"]
     for i, (length, width) in enumerate(settings.sizes):
         name = f"MirrorPlatform{i}"
-        box = scene.vault_box.copy()
+        box = (scene.vault_box if template is None else template).copy()
         box.prim_path = "{ENV_REGEX_NS}/" + name
-        box.spawn.size = (width, length, box_geometry()[1])  # local +Y is the approach direction
+        box.spawn.size = (width, length, box_geometry()[1] if thickness is None else thickness)
         box.init_state.pos = (0., 0., -2. - i)
         objects[name] = box
         targets.append(MultiMeshRayCasterCfg.RaycastTargetCfg(

@@ -17,7 +17,7 @@ EXPERIMENTS = ("g1_composable_height_dagger_995d", "g1_composable_transition_ppo
                "g1_composable_transition_joint_ppo_995d", "g1_composable_stage3_v3_ppo_995d",
                "g1_composable_stage3_v31_ppo_995d", "g1_composable_stage3_v32_ppo_995d",
                "g1_composable_stage3_v321_ppo_995d", "g1_composable_stage3_v33a1_ppo_995d",
-               "g1_composable_stage3_v33b_ppo_995d")
+               "g1_composable_stage3_v33b_ppo_995d", "g1_composable_stage3_v33c2_ppo_995d")
 
 
 def make_robot(args, *, size=None):
@@ -53,7 +53,7 @@ def main():
     parser.add_argument("--suite", choices=("flat", "platforms", "skills"),
                         help="Headless comparison of flat commands, platform sizes or paired skill transitions.")
     parser.add_argument("--output", type=Path, help="Save headless trial metrics and command schedules as JSON.")
-    title = "Stage 2 / 3A / Joint / V3 / V3.1 / V3.2 / V3.2.1 / V3.3-A.1 / V3.3-B | Height 995D"
+    title = "Stage 2 / 3A / Joint / V3 / V3.1 / V3.2 / V3.2.1 / V3.3-A.1 / V3.3-B / V3.3-C.2 | Height 995D"
     return run_player(parser, title=title, experiments=EXPERIMENTS,
                       policy_loader=load_height_policy, robot_factory=make_robot, headless_runner=play_headless)
 

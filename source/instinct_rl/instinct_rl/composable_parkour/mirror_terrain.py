@@ -184,10 +184,13 @@ class TerrainBatch:
         self.shift[ids] = anchor - torch.bmm(cache.edge_origin[group, None], rot).squeeze(1)
         self.shift[ids, 2] = 0.
 
-    def poses(self, ids, origins):
+    def poses(self, ids, origins, *, hidden=None):
         """One active physical shape. Other kinematic shapes park below the ground plane."""
         poses = self.box_pose[ids, None].expand(-1, len(self.slots), -1).clone()
-        poses[..., 2] = torch.where(self.slot[ids, None] == self.slots, poses[..., 2], -2. - self.slots)
+        active = self.slot[ids, None] == self.slots
+        if hidden is not None:
+            active &= ~hidden[:, None]
+        poses[..., 2] = torch.where(active, poses[..., 2], -2. - self.slots)
         poses[..., :3] += origins[ids, None]
         return poses
 

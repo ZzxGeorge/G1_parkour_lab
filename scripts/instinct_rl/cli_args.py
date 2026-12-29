@@ -9,6 +9,16 @@ if TYPE_CHECKING:
     from instinctlab.utils.wrappers.instinct_rl import InstinctRlOnPolicyRunnerCfg
 
 
+def override_suffix(overrides):
+    """Keep paths such as the IK cache in the saved config, outside the run name."""
+    fields = []
+    for arg in overrides:
+        key, sep, value = arg.partition("=")
+        if sep and "/" not in arg and "\\" not in arg:
+            fields.append(f"_{key.rsplit('.', 1)[-1]}-{value}")
+    return "".join(fields)
+
+
 def _env_fraction(value: str) -> float:
     """Require both Loco and Transition to have a nonzero share."""
     try:

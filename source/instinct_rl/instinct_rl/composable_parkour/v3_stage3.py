@@ -74,7 +74,7 @@ class V3State(JointTransitionState):
         cmd = command[ids]
         toward = cmd[:, 0] * yaw.cos() - cmd[:, 1] * yaw.sin()
         trigger = (~self.loco[ids] & ~self.started[ids] & (x >= -self.trigger_distance[ids])
-                   & (x <= 0.) & (y.abs() <= 1.5) & (toward > 1.e-4))
+                   & (x <= 0.) & (y.abs() <= .5 * self.span[ids]) & (toward > 1.e-4))
         self.entry_command[ids] = torch.where(trigger[:, None], cmd, self.entry_command[ids])
         self.start_tick[ids] = torch.where(trigger, self.tick[ids], self.start_tick[ids])
         self.started[ids] |= trigger

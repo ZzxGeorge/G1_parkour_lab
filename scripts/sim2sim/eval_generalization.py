@@ -148,10 +148,11 @@ def policy_for(path):
 
 
 @lru_cache(maxsize=1)
-def scene_for(friction, length, width, height, drop):
+def scene_for(friction, length, width, height, drop, thickness=None):
     from .height_robot import HeightG1, build_height_model
 
-    return HeightG1(build_height_model(friction, length=length, width=width, height=height, exit_height=drop))
+    return HeightG1(build_height_model(friction, length=length, width=width, height=height, exit_height=drop,
+                                       thickness=thickness))
 
 
 def execute(job, visualize=False, *, episode=None):
@@ -162,7 +163,7 @@ def execute(job, visualize=False, *, episode=None):
 
     policy = policy_for(path)
     robot = scene_for(cfg.friction, case["length"], case["width"], case["h_up"],
-                      case["h_down"] if case["experiment"] == 7 else None)
+                      case["h_down"] if case["experiment"] == 7 else None, case.get("platform_thickness"))
     if not visualize:
         return episode(robot, policy, cfg, case)
 

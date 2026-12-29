@@ -29,7 +29,7 @@ class TransitionBuffer(MirrorBuffer):
     def _reference_groups(self, ids):
         self.sample_group = fixed_groups(ids, self.cfg.group_fractions)
         self.full = full_start_indices(self.cache, self.cfg)
-        # Both retention platforms and descents occupy x in [-3,0] relative to the exit.
+        # Both retention platforms and descents occupy x in [-depth, 0] relative to the exit.
         return 2 * (self.sample_group != UP).long()
 
     def reset(self, env_ids, symmetric_augmentation_mask_buffer):
@@ -57,8 +57,7 @@ def reset_transition(env, env_ids):
     ref = starts.source == REF
     flat = task.loco[ids] & (starts.loco_type == GROUND)
     origins = scene.env_origins
-    poses = buf.terrain.poses(ids, origins)
-    poses[:, 0, 2] = torch.where(flat, origins[ids, 2] - 2., poses[:, 0, 2])
+    poses = buf.terrain.poses(ids, origins, hidden=flat)
     scene["platforms"].write_object_pose_to_sim(poses, env_ids=ids)
 
     edge = origins[ids] + buf.edge_origin[ids]
@@ -78,7 +77,10 @@ def reset_transition(env, env_ids):
     reference = scene["motion_reference"].get_init_reference_state(ids[ref])
     initial = torch.cat((reference.base_pos_w, reference.base_quat_w,
                          reference.base_lin_vel_w, reference.base_ang_vel_w), 1)
-    initial[:, :2] += (2 * torch.rand_like(initial[:, :2]) - 1) * task.cfg.ref_xy_noise
+    jitter = (2 * torch.rand_like(initial[:, :2]) - 1) * task.cfg.ref_xy_noise
+    if hasattr(task, "fit_ref_noise"):
+        jitter = task.fit_ref_noise(ids[ref], jitter)
+    initial[:, :2] += jitter
     root[ref] = initial
     q[ref] = reference.joint_pos + (2 * torch.rand_like(reference.joint_pos) - 1) * task.cfg.ref_joint_noise
     qd[ref] = reference.joint_vel
@@ -108,6 +110,8 @@ class TransitionVelocity(ComposableVelocity):
         self.plan[ids] = platform_plan(self.vel_command_b[ids], stage.loco_type[ids] == EDGE, stage.heading[ids])
         # Platform retention plans need a shorter horizon than unbounded ground draws.
         hold = torch.empty_like(self.time_left[ids]).uniform_(*stage.cfg.platform_hold_s)
+        if hasattr(stage, "fit_platform_plan"):
+            self.plan[ids], hold = stage.fit_platform_plan(ids, self.plan[ids], hold, on_box)
         self.time_left[ids] = torch.where(on_box, hold, self.time_left[ids])
         self.segment[ids] = torch.where(on_box, -1, self.segment[ids])
         self.sequence[ids] = torch.where(on_box, -1, self.sequence[ids])
@@ -115,8 +119,12 @@ class TransitionVelocity(ComposableVelocity):
     def _publish(self, ids):
         stage = self.stage
         surface = stage.loco_type[ids]
+        margin, geometry = stage.cfg.platform_margin, {}
+        if hasattr(stage, "fit_platform_plan"):
+            margin = stage.platform_margin[ids]
+            geometry = dict(depth=stage.depth[ids], span=stage.span[ids])
         plan = platform_command(self.plan[ids], stage.xy[ids], stage.heading[ids], self.time_left[ids],
-                                stage.cfg.platform_margin, surface == EDGE, self.tracking_ranges[0][1])
+                                margin, surface == EDGE, self.tracking_ranges[0][1], **geometry)
         loco = torch.where((surface == GROUND)[:, None], self.vel_command_b[ids], plan)
         self.vel_command_b[ids] = torch.where(stage.loco[ids, None], loco, stage.skill_command()[ids])
 
@@ -178,6 +186,7 @@ def transition_measurement(env):
         env.scene.env_origins + buf.edge_origin, basis, buf.terrain.top,
         flat=stage.loco & (stage.loco_type == GROUND),
         force_history=contact.net_forces_w_history,
+        depth=stage.depth, span=stage.span,
     )
     # Use the same yaw-frame COM velocity and world yaw rate as Fusion's tracking kernels.
     yaw = robot.heading_w

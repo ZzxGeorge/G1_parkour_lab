@@ -6,6 +6,16 @@ from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
 gym.register(
+    id="Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0",
+    entry_point=f"{task_entry}.composable_v33c2_cfg:ComposableV33C2Env",
+    disable_env_checker=True,
+    kwargs={
+        "env_cfg_entry_point": f"{task_entry}.composable_v33c2_cfg:ComposableV33C2EnvCfg",
+        "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_composable_v33c2_cfg:ComposableV33C2RunnerCfg",
+    },
+)
+
+gym.register(
     id="Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0",
     entry_point=f"{task_entry}.composable_v33b_cfg:ComposableV33BEnv",
     disable_env_checker=True,

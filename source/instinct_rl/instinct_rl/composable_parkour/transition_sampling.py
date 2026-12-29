@@ -139,15 +139,14 @@ def platform_plan(command, edge, yaw):
     return torch.where(edge[:, None], safe, local)
 
 
-def platform_command(plan, xy, yaw, remaining, margin, edge, forward_limit=1.5):
-    """Keep the requested trajectory inside the 3x3 top and reproject through the live heading."""
-    # The platform occupies local x in [-3,0] and y in [-1.5,1.5].
+def platform_command(plan, xy, yaw, remaining, margin, edge, forward_limit=1.5, *, depth=3., span=3.):
+    """Bound the plan in the actual exit frame, then reproject through the live heading."""
     x, y = xy.unbind(1)
-    room = 1.5 - margin
+    room = .5 * span - margin
     horizon = remaining.clamp_min(.45)
     vx, vy, wz = plan.unbind(1)
     nx = torch.minimum(vx, (-margin - x).clamp_min(0.) / horizon)
-    nx = torch.maximum(nx, (margin - 3. - x).clamp_max(0.) / horizon)
+    nx = torch.maximum(nx, (margin - depth - x).clamp_max(0.) / horizon)
     nx = torch.where(edge, nx.clamp_max(0.), nx)
     ny = torch.minimum(vy, (room - y).clamp_min(0.) / horizon)
     ny = torch.maximum(ny, (-room - y).clamp_max(0.) / horizon)

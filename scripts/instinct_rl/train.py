@@ -52,6 +52,7 @@ finetune.add_argument("--finetune_from_v31", help="Start Stage 3 V3.2 from a com
 finetune.add_argument("--finetune_from_v32", help="Start Stage 3 V3.2.1 from a complete V3.2 checkpoint.")
 finetune.add_argument("--finetune_from_v321", help="Start Stage 3 V3.3-A.1 from a complete V3.2.1 checkpoint.")
 finetune.add_argument("--finetune_from_v33a1", help="Start Stage 3 V3.3-B from a complete V3.3-A.1 checkpoint.")
+finetune.add_argument("--finetune_from_v33b", help="Start Stage 3 V3.3-C.2 from a complete V3.3-B checkpoint.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -80,9 +81,11 @@ v32_task = "Instinct-Composable-Stage3-V32-PPO-995D-G1-v0"
 v321_task = "Instinct-Composable-Stage3-V321-PPO-995D-G1-v0"
 v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
+v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
 finetune_flags = {
     v32_task: "finetune_from_v31", v321_task: "finetune_from_v32",
     v33a1_task: "finetune_from_v321", v33b_task: "finetune_from_v33a1",
+    v33c2_task: "finetune_from_v33b",
 }
 for target, flag in finetune_flags.items():
     if getattr(args_cli, flag):
@@ -274,6 +277,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         configure = {
             v32_task: v32_checkpoint.configure_v32, v321_task: v32_checkpoint.configure_v321,
             v33a1_task: v32_checkpoint.configure_v33a1, v33b_task: v32_checkpoint.configure_v33b,
+            v33c2_task: v32_checkpoint.configure_v33c2,
         }[args_cli.task]
         source_flag = finetune_flags[args_cli.task]
         configure(env_cfg, agent_cfg, source=getattr(args_cli, source_flag),
@@ -289,11 +293,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         log_dir += f"_{env_cfg.run_name}"
     if agent_cfg.run_name:
         log_dir += f"_{agent_cfg.run_name}"
-        for h_args in hydra_args:
-            log_dir += "_"
-            log_dir += h_args.split("=")[0].split(".")[-1]
-            log_dir += "-"
-            log_dir += h_args.split("=")[1]
+        log_dir += cli_args.override_suffix(hydra_args)
     log_dir = os.path.join(log_root_path, log_dir)
 
     if agent_cfg.resume:

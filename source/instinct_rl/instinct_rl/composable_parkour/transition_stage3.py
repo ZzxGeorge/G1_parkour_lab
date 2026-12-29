@@ -46,6 +46,9 @@ class TransitionState:
         self.start_feet, self.entry_support, self.xy, self.targets, self.loads, self.keep = self._vectors.unbind(1)
         self.done = torch.zeros_like(self.up)
         self.reward = torch.zeros_like(self.vx)
+        # Older transition tasks use a fixed square. C.2 binds live per-row extents.
+        self.depth = torch.full_like(self.vx, 3.)
+        self.span = torch.full_like(self.vx, 3.)
 
     def draw(self, ids):
         return self.sampler.sample(self.group[ids], self.stats.levels)
@@ -95,7 +98,8 @@ class TransitionState:
     def _transfer(self, s, top):
         lim = self.limits
         x, y, z = s.root.unbind(1)
-        lane = y.abs() <= 1.5
+        half = .5 * self.span
+        lane = y.abs() <= half
         loaded = s.top_load >= lim.min_foot_n
         any_top = loaded.any(1)
         self.top_seen |= self.down & any_top & (x <= 0.)
@@ -112,11 +116,11 @@ class TransitionState:
         lead = torch.where(self.down[:, None], step, loaded)
         known = ~self.loco & (self.lead < 0) & (lead.sum(1) == 1)
         self.lead.copy_(torch.where(known, lead[:, 1].long(), self.lead))
-        outward = (s.toe_x > 0.) & ~loaded & loaded.flip(1) & (s.feet[..., 1].abs() < 1.5)
+        outward = (s.toe_x > 0.) & ~loaded & loaded.flip(1) & (s.feet[..., 1].abs() < half[:, None])
         self.swing |= self.down & self.entered & outward.any(1)
         self.core |= touched | (self.down & (self.swing | (x >= 0.)))
         # Require a supported, controlled exit rather than rewarding a ballistic shortcut.
-        lower = (s.ground_load >= lim.min_foot_n) & (s.feet[..., 0] > 0.) & (s.feet[..., 1].abs() <= 1.5)
+        lower = (s.ground_load >= lim.min_foot_n) & (s.feet[..., 0] > 0.) & (s.feet[..., 1].abs() <= half[:, None])
         self.flight.add_(1).mul_(self.down & self.top_seen & ~any_top & ~lower.any(1) & ~self.reached)
         self.jumped |= self.flight > round(self.cfg.max_flight_s / self.dt)
         cross = self.top_seen & ~self.crossed & (x >= 0.) & lane
@@ -149,11 +153,11 @@ class TransitionState:
 
     def _wrong_edge(self, s):
         x, y = s.root[:, :2].unbind(1)
-        off_side = y.abs() > 1.5
+        off_side = y.abs() > .5 * self.span
         platform = self.loco & (self.loco_type != GROUND)
-        wrong = platform & ((x > 0) | (x < -3.) | off_side | (s.ground_load.amax(1) >= self.limits.min_foot_n))
-        wrong |= self.up & (off_side | (x > 3.) | (self.recovered & (x < 0.)))
-        wrong |= self.down & ((off_side & ~self.recovered) | (x < -3.) | (self.recovered & (x < 0.)))
+        wrong = platform & ((x > 0) | (x < -self.depth) | off_side | (s.ground_load.amax(1) >= self.limits.min_foot_n))
+        wrong |= self.up & (off_side | (x > self.depth) | (self.recovered & (x < 0.)))
+        wrong |= self.down & ((off_side & ~self.recovered) | (x < -self.depth) | (self.recovered & (x < 0.)))
         return wrong
 
     def advance(self, state, top, heading, measured, command, similarity, trusted, regularizers):

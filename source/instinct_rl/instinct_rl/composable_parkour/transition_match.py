@@ -93,11 +93,13 @@ class TransitionGeometry:
         self.toes = self.soles.centres[:, :, 2:]  # front pair of Rev10 spheres on each foot
         self.landmarks = _aux_landmarks(device)
 
-    def _top_contact(self, points, forces, down, top):
+    def _top_contact(self, points, forces, down, top, depth=None, span=None):
         x, y, z = points.unbind(-1)
         inward = torch.where(down[:, None, None], -x, x)
-        dx = torch.maximum(-inward, inward - self.soles.side)
-        dy = y.abs() - self.soles.side / 2
+        length = self.soles.side if depth is None else depth[:, None, None]
+        width = self.soles.side if span is None else span[:, None, None]
+        dx = torch.maximum(-inward, inward - length)
+        dy = y.abs() - width / 2
         gap = z.abs().masked_fill((dx > 0) | (dy > 0), torch.inf).amin(-1)
         # Classify the nearest projected face as in contacts.infer_surface.
         # An impulse against the vertical wall does not count as touching the top.
@@ -106,7 +108,8 @@ class TransitionGeometry:
         return (forces[..., 2] >= self.limits.contact_n) & (gap <= wall_gap.clamp_max(self.limits.max_gap_m))
 
     @torch.no_grad()
-    def measure(self, data, forces, down, edge_origin, edge_basis, top, *, flat=None, force_history=None):
+    def measure(self, data, forces, down, edge_origin, edge_basis, top, *, flat=None, force_history=None,
+                depth=None, span=None):
         """Read current Isaac link origins/velocities and world-frame net contact forces."""
         pos = data.body_link_pos_w.index_select(1, self.bodies)
         quat = data.body_link_quat_w.index_select(1, self.bodies)
@@ -116,10 +119,11 @@ class TransitionGeometry:
         velocity = _project(data.root_link_lin_vel_w, edge_basis)
         feet = local[:, :2]
         foot_velocity = torch.bmm(data.body_link_lin_vel_w.index_select(1, self.bodies[:2]), edge_basis)
-        top_load, ground_load = self.soles._foot_loads(down, feet, quat[:, :2], loads[:, :2], edge_basis, top=top)
+        top_load, ground_load = self.soles._foot_loads(down, feet, quat[:, :2], loads[:, :2], edge_basis,
+                                                       top=top, depth=depth, span=span)
         toe_x = feet[..., 0] + _offsets(quat[:, :2], self.toes, edge_basis)[..., 0].amax(-1)
         aux = local[:, 2:, None] + _offsets(quat[:, 2:], self.landmarks, edge_basis)
-        aux_top = self._top_contact(aux, loads[:, 2:], down, top)
+        aux_top = self._top_contact(aux, loads[:, 2:], down, top, depth, span)
         if flat is not None:
             # Plane-only replicas have no active box at the nominal anchor.
             top_load.masked_fill_(flat[:, None], 0.)

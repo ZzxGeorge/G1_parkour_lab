@@ -14,7 +14,7 @@ def arc_displacement(vx, vy, wz, yaw_goal, duration):
     return scale * (vx * c - vy * s), scale * (vx * s + vy * c)
 
 
-def approach_geometry(starts, trigger, command, active, cfg, u):
+def approach_geometry(starts, trigger, command, active, cfg, u, *, half_width=None):
     """Keep the sampled x distance. Use a straight prefix only for an extended approach.
 
     Returns a modified Starts, the x coordinate of the final-segment start,
@@ -51,7 +51,7 @@ def approach_geometry(starts, trigger, command, active, cfg, u):
     y_start = y_join - prefix * yaw.tan()
     sag = (wz.abs() * speed2.sqrt())[:, None] * t.square() / 8.
     radius = torch.maximum(y_start.abs(), torch.maximum(y_join.abs(), starts.lateral.abs()[:, None]) + sag)
-    feasible = radius <= cfg.path_half_width_m
+    feasible = radius <= (cfg.path_half_width_m if half_width is None else half_width[:, None])
     pick = feasible.long().argmax(1)
     rows = torch.arange(len(pick), device=pick.device)
     lateral, heading = y_start[rows, pick], yaw[rows, pick]

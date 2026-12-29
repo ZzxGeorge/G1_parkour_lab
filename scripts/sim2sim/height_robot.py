@@ -16,7 +16,7 @@ _GRID = np.column_stack((_X.ravel(), _Y.ravel()))
 
 
 def build_height_model(friction=.6, *, flat=False, length=3., width=3., height=H0,
-                       exit_height=None, center=(0., 0.)):
+                       exit_height=None, center=(0., 0.), thickness=None):
     """Use a plane for a single box, or two separate floors for independent rises and drops."""
     spec = build_spec(friction=friction)
     if flat:
@@ -36,9 +36,10 @@ def build_height_model(friction=.6, *, flat=False, length=3., width=3., height=H
             slab.type = mj.mjtGeom.mjGEOM_BOX
             slab.pos[:] = [center[0] + sign * span / 2, center[1], z - .25]
             slab.size[:] = [span / 2, width / 2 + 12., .25]
-    half = top / 2
+    # The optional C.2 solid extends below the ground, preserving its real top.
+    half = (top if thickness is None else thickness) / 2
     spec.worldbody.add_geom(
-        name="platform", type=mj.mjtGeom.mjGEOM_BOX, pos=[*center, half], size=[length/2, width/2, half],
+        name="platform", type=mj.mjtGeom.mjGEOM_BOX, pos=[*center, top - half], size=[length/2, width/2, half],
         friction=[friction, .005, .0001], rgba=[.64, .44, .24, 1.],
     )
     return spec.compile()

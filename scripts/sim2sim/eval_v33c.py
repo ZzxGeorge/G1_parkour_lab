@@ -1,4 +1,4 @@
-"""V3.3-C.1 paired command handoff, commitment, geometry and regression evaluation."""
+"""V3.3-C.1 command and geometry evaluation, with optional C.2 paired platform sizes."""
 
 import argparse
 from collections import defaultdict
@@ -31,7 +31,9 @@ DEFAULT_CHECKPOINT = (ROOT / "logs/instinct_rl/g1_composable_stage3_v33b_ppo_995
 def parse_args(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--checkpoint", type=Path, help=f"Exact .pt file. Default {DEFAULT_CHECKPOINT}")
-    p.add_argument("--suite", nargs="+", type=str.lower, choices=("all", "regression", *SUITES), default=["all"])
+    p.add_argument("--suite", nargs="+", type=str.lower, choices=("all", "regression", "sizes", *SUITES),
+                   default=["all"], help="Use 'sizes e7 heading' for V3.3-C.2. 'all' keeps the C.1 protocol.")
+    p.add_argument("--baseline-checkpoint", type=Path, help="Run B on the same --suite sizes plan for comparison.")
     p.add_argument("--trials", type=int, default=20, help="Paired starts per condition (heading has fixed cases).")
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--workers", type=int, default=8)
@@ -49,6 +51,10 @@ def parse_args(argv=None):
         p.error("Use positive trials/workers and a nonnegative seed.")
     if (args.trial_id or args.visualize) and not args.replay:
         p.error("--trial-id and --visualize require --replay.")
+    if "sizes" in args.suite and (set(args.suite) - {"sizes", "e7", "heading"} or args.a1_dir):
+        p.error("Use --suite sizes [e7] [heading] and optionally --baseline-checkpoint B.pt.")
+    if args.baseline_checkpoint and ("sizes" not in args.suite or not args.checkpoint):
+        p.error("--baseline-checkpoint requires --suite sizes and --checkpoint C2.pt.")
     args.thresholds = {k: getattr(args, k + "_threshold") for k in DEFAULT_THRESHOLDS}
     if any(v < 1 if k == "min_pairs" else not 0 <= v <= 1 for k, v in args.thresholds.items()):
         p.error("Use thresholds in [0, 1] and a positive minimum pair count.")
@@ -81,7 +87,7 @@ def _execute(job, visualize=False):
     path, cfg, case = job
     if case["suite"] in ("c1", "c2"):
         from .v33c_commands import run_command_trial as episode
-    elif case["suite"] == "c3":
+    elif case["suite"] in ("c3", "sizes"):
         from .v33c_geometry import run_geometry_trial as episode
     else:
         episode = None
@@ -180,7 +186,48 @@ def run(args):
         return _replay(args)
     cfg = protocol(args.trials, args.seed)
     config = _config(args, cfg, _info(args.checkpoint or DEFAULT_CHECKPOINT))
+    out = args.output_dir.expanduser().resolve() / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    if "sizes" in args.suite:
+        return _sizes(args, cfg, config, out)
     plan = plan_cases(cfg, args.suite, args.c1_height)
+    rows, previous = _terrain(args, cfg, config, plan, out)
+    headings = _heading(out, config, previous) if "heading" in args.suite else []
+    config["heading_trials"] = len(headings)
+    ev.save_json(out / "config.json", config)
+    from .v33c_figures import plot
+    plot(out / "figures", rows)
+    write_report(out, rows, headings, config)
+    print(f"Saved {len(rows)} terrain trials ({config['reused_trials']} reused) and {len(headings)} heading cases.")
+    print(f"Report: {out / 'summary.md'}")
+    return 0
+
+
+def _sizes(args, cfg, config, out):
+    from .v33c2_sizes import size_plan, write_comparison
+
+    plan = size_plan(cfg, include_e7="e7" in args.suite)
+    configs = {}
+    if args.baseline_checkpoint:
+        configs["B"] = _config(args, cfg, _info(args.baseline_checkpoint))
+    configs["C2" if configs else "policy"] = config
+    print(f"Size evaluation: {out}", flush=True)
+    out.mkdir(parents=True)
+    ev.save_json(out / "plan.json", plan)
+    results = {}
+    for label, meta in configs.items():
+        results[label], _ = _terrain(args, cfg, meta, plan, out / label)
+    if "heading" in args.suite:
+        from . import eval_heading
+        opts = eval_heading.parse_args(["--checkpoint", *(m["checkpoint"] for m in configs.values()),
+                                        "--labels", *configs])
+        eval_heading.run(opts, run_dir=out / "heading")
+    ev.save_json(out / "config.json", dict(models=configs, trials_per_policy=len(plan)))
+    write_comparison(out, configs, plan, results)
+    print(f"Size report: {out / 'summary.md'}")
+    return 0
+
+
+def _terrain(args, cfg, config, plan, out):
     previous = list(sources(args.reuse_dir, config))
     paired = {}
     if args.a1_dir:
@@ -191,7 +238,6 @@ def run(args):
         paired = matched_rows(candidates, plan, comparison=True)
         config["a1"] = dict(directory=str(a1), checkpoint=old["checkpoint"], paired=len(paired))
         print(f"Paired {len(paired)} E7 starts with {a1}")
-    out = args.output_dir.expanduser().resolve() / datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     out.mkdir(parents=True)
     for sub in ("failures", "successes", "figures"):
         (out / sub).mkdir()
@@ -243,16 +289,9 @@ def run(args):
     rows = [completed[c["trial_id"]] for c in plan]
     _csv(out / "trials.csv", rows)
     _csv(out / "failures.csv", [r for r in rows if not r["success"]])
-    headings = _heading(out, config, previous) if "heading" in args.suite else []
-    config.update(terrain_trials=len(rows), reused_trials=sum("reused_from" in r for r in rows),
-                  heading_trials=len(headings))
+    config.update(terrain_trials=len(rows), reused_trials=sum("reused_from" in r for r in rows))
     ev.save_json(out / "config.json", config)
-    from .v33c_figures import plot
-    plot(out / "figures", rows)
-    write_report(out, rows, headings, config)
-    print(f"Saved {len(rows)} terrain trials ({config['reused_trials']} reused) and {len(headings)} heading cases.")
-    print(f"Report: {out / 'summary.md'}")
-    return 0
+    return rows, previous
 
 
 def main(argv=None):

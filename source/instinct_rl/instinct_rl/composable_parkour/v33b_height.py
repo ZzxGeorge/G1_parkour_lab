@@ -28,57 +28,24 @@ _BANDS = ("h0", "low", "middle", "high")
 _DIRECTIONS = ((UP, "up"), (DOWN, "down"))
 
 
-class HeightCurriculum:
-    """Keep reset labels until the next actual reset, including across promotions."""
+class PlatformWindows:
+    """Separate UP/DOWN promotion windows shared by height and size, never their counters."""
 
     _fields = ("levels", "attempts", "successes", "windows", "last_rates", "last_levels", "streak", "dwell")
 
-    def __init__(self, cfg, sample_group, h0, initial_levels=(0, 0)):
-        self.cfg, self.group, self.h0 = cfg, sample_group, float(h0)
+    def __init__(self, cfg, sample_group, initial_levels):
+        self.cfg, self.group = cfg, sample_group
         if (len(cfg.fixed_levels) != 2 or any(x not in (-1, 0, 1, 2) for x in cfg.fixed_levels)
                 or cfg.promotion_window < 1 or cfg.required_windows < 1 or cfg.min_iterations < 0
-                or len(cfg.thresholds) != 2 or not 0 < cfg.edge_fraction <= .5
-                or len(cfg.probabilities) != 4 or min(cfg.probabilities) < 0
-                or not math.isclose(sum(cfg.probabilities), 1.)):
-            raise ValueError("Invalid Stage 3 V3.3-B height curriculum settings.")
+                or len(cfg.thresholds) != 2):
+            raise ValueError("Invalid directional platform promotion settings.")
         self.levels = [x if x >= 0 else int(initial_levels[i]) for i, x in enumerate(cfg.fixed_levels)]
         for key in self._fields[1:]:
             setattr(self, key, [0, 0])
         self.active = sample_group.new_tensor(self.levels, dtype=torch.long)
-        self.height = torch.full_like(sample_group, self.h0, dtype=torch.float32)
-        self.bounds = self.height.new_tensor((cfg.up_ranges, cfg.down_ranges))
-        self.cdf = self.height.new_tensor(cfg.probabilities).cumsum(0)[:-1]
         self.episode_level = torch.full_like(self.group, -1, dtype=torch.long)
         self.category = torch.zeros_like(self.episode_level)
-        self.band = torch.zeros_like(self.episode_level)
         self._draws = []
-
-    @torch.no_grad()
-    def sample(self, ids):
-        """Sample the actual positive rise/drop, not the shared mirror clip index."""
-        group = self.group[ids]
-        direction = (group == DOWN).long()
-        level = self.active[direction]
-        lo, hi = self.bounds[direction, level].unbind(1)
-        draw, u = torch.rand((2, len(group)), device=group.device)
-        category = torch.bucketize(draw, self.cdf, right=True)
-        category.masked_fill_(group == LOCO, H0_DRAW)
-        edge = self.cfg.edge_fraction
-        fraction = torch.where(category == LOW_DRAW, edge * u,
-                               torch.where(category == HIGH_DRAW, 1. - edge + edge * u, u))
-        z = torch.lerp(lo, hi, fraction).masked_fill_(category == H0_DRAW, self.h0)
-        # Uniform draws near either endpoint belong to that physical tail too.
-        band = 1 + (z > torch.lerp(lo, hi, edge)).long() + (z >= torch.lerp(lo, hi, 1. - edge)).long()
-        band.masked_fill_(category == H0_DRAW, 0)
-        level.masked_fill_(group == LOCO, -1)
-        self.height[ids], self.episode_level[ids] = z, level
-        self.category[ids], self.band[ids] = category, band
-        return z
-
-    def record_starts(self, tick):
-        # The runner may reset again before its first action. Only count draws
-        # consumed by the policy, including a first action that immediately failed.
-        self._draws.append(torch.stack((tick == 1, self.group, self.episode_level, self.height, self.band), 1))
 
     def state_dict(self):
         return {key: getattr(self, key).copy() for key in self._fields}
@@ -107,12 +74,65 @@ class HeightCurriculum:
                     self.streak[i] = self.streak[i] + 1 if rate >= cfg.thresholds[level] else 0
                     if (cfg.fixed_levels[i] < 0 and self.streak[i] >= cfg.required_windows
                             and self.dwell[i] >= cfg.min_iterations):
-                        break  # the rest of this rollout still belongs to the old height level
+                        break  # the rest of this rollout still belongs to the old level
         if (cfg.fixed_levels[i] < 0 and level < 2 and self.dwell[i] >= cfg.min_iterations
                 and self.streak[i] >= cfg.required_windows):
             self.levels[i] += 1
             self.active[i] = self.levels[i]
             self.dwell[i] = self.streak[i] = self.attempts[i] = self.successes[i] = 0
+
+    def _log_window(self, i, out, prefix, axis, eligible):
+        out[prefix + axis + "_level"] = self.levels[i]
+        out[prefix + "dwell_iterations"] = self.dwell[i]
+        out[prefix + "eligible_attempts"] = eligible.sum()
+        out[prefix + "window_attempts"] = self.attempts[i]
+        out[prefix + "windows"] = self.windows[i]
+        out[prefix + "streak"] = self.streak[i]
+        if self.windows[i]:
+            out[prefix + "last_window_level"] = self.last_levels[i]
+            out[prefix + "last_window_success"] = self.last_rates[i]
+
+
+class HeightCurriculum(PlatformWindows):
+    """Keep reset labels until the next actual reset, including across promotions."""
+
+    def __init__(self, cfg, sample_group, h0, initial_levels=(0, 0)):
+        super().__init__(cfg, sample_group, initial_levels)
+        if (not 0 < cfg.edge_fraction <= .5 or len(cfg.probabilities) != 4 or min(cfg.probabilities) < 0
+                or not math.isclose(sum(cfg.probabilities), 1.)):
+            raise ValueError("Invalid Stage 3 V3.3-B height curriculum settings.")
+        self.h0 = float(h0)
+        self.height = torch.full_like(sample_group, self.h0, dtype=torch.float32)
+        self.bounds = self.height.new_tensor((cfg.up_ranges, cfg.down_ranges))
+        self.cdf = self.height.new_tensor(cfg.probabilities).cumsum(0)[:-1]
+        self.band = torch.zeros_like(self.episode_level)
+
+    @torch.no_grad()
+    def sample(self, ids):
+        """Sample the actual positive rise/drop, not the shared mirror clip index."""
+        group = self.group[ids]
+        direction = (group == DOWN).long()
+        level = self.active[direction]
+        lo, hi = self.bounds[direction, level].unbind(1)
+        draw, u = torch.rand((2, len(group)), device=group.device)
+        category = torch.bucketize(draw, self.cdf, right=True)
+        category.masked_fill_(group == LOCO, H0_DRAW)
+        edge = self.cfg.edge_fraction
+        fraction = torch.where(category == LOW_DRAW, edge * u,
+                               torch.where(category == HIGH_DRAW, 1. - edge + edge * u, u))
+        z = torch.lerp(lo, hi, fraction).masked_fill_(category == H0_DRAW, self.h0)
+        # Uniform draws near either endpoint belong to that physical tail too.
+        band = 1 + (z > torch.lerp(lo, hi, edge)).long() + (z >= torch.lerp(lo, hi, 1. - edge)).long()
+        band.masked_fill_(category == H0_DRAW, 0)
+        level.masked_fill_(group == LOCO, -1)
+        self.height[ids], self.episode_level[ids] = z, level
+        self.category[ids], self.band[ids] = category, band
+        return z
+
+    def record_starts(self, tick):
+        # The runner may reset again before its first action. Only count draws
+        # consumed by the policy, including a first action that immediately failed.
+        self._draws.append(torch.stack((tick == 1, self.group, self.episode_level, self.height, self.band), 1))
 
     def finish(self, e, out, warmup, steps):
         snapshots = torch.cat(self._draws)
@@ -143,15 +163,7 @@ class HeightCurriculum:
                 _diagnostics(e, subset, steps[i, b], out, prefix + band + "/", group)
             if not warmup:
                 self._advance(i, e["completed"][eligible])
-            out[prefix + "height_level"] = self.levels[i]
-            out[prefix + "dwell_iterations"] = self.dwell[i]
-            out[prefix + "eligible_attempts"] = eligible.sum()
-            out[prefix + "window_attempts"] = self.attempts[i]
-            out[prefix + "windows"] = self.windows[i]
-            out[prefix + "streak"] = self.streak[i]
-            if self.windows[i]:
-                out[prefix + "last_window_level"] = self.last_levels[i]
-                out[prefix + "last_window_success"] = self.last_rates[i]
+            self._log_window(i, out, prefix, "height", eligible)
 
 
 def _diagnostics(e, mask, steps, out, prefix, group):
