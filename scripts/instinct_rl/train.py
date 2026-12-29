@@ -50,6 +50,7 @@ parser.add_argument("--init_checkpoint", type=str, default=None,
 finetune = parser.add_mutually_exclusive_group()
 finetune.add_argument("--finetune_from_v31", help="Start Stage 3 V3.2 from a complete post-warmup V3.1 checkpoint.")
 finetune.add_argument("--finetune_from_v32", help="Start Stage 3 V3.2.1 from a complete V3.2 checkpoint.")
+finetune.add_argument("--finetune_from_v321", help="Start Stage 3 V3.3-A.1 from a complete V3.2.1 checkpoint.")
 parser.add_argument(
     "--stage2_focus_weight_2x",
     action="store_true",
@@ -76,7 +77,9 @@ AppLauncher.add_app_launcher_args(parser)
 args_cli, hydra_args = parser.parse_known_args()
 v32_task = "Instinct-Composable-Stage3-V32-PPO-995D-G1-v0"
 v321_task = "Instinct-Composable-Stage3-V321-PPO-995D-G1-v0"
-for target, flag in ((v32_task, "finetune_from_v31"), (v321_task, "finetune_from_v32")):
+v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
+finetune_flags = {v32_task: "finetune_from_v31", v321_task: "finetune_from_v32", v33a1_task: "finetune_from_v321"}
+for target, flag in finetune_flags.items():
     if getattr(args_cli, flag):
         if args_cli.task != target or args_cli.resume or args_cli.init_checkpoint:
             parser.error(f"--{flag} requires {target} and cannot be combined with --resume or --init_checkpoint.")
@@ -248,7 +251,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     print(f"[INFO] Logging experiment in directory: {log_root_path}")
     joint_task = args_cli.task in ("Instinct-Composable-Transition-Joint-PPO-995D-G1-v0",
                                    "Instinct-Composable-Stage3-V3-PPO-995D-G1-v0",
-                                   "Instinct-Composable-Stage3-V31-PPO-995D-G1-v0", v32_task, v321_task)
+                                   "Instinct-Composable-Stage3-V31-PPO-995D-G1-v0", *finetune_flags)
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
@@ -260,11 +263,12 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    if args_cli.task in (v32_task, v321_task):
-        from instinct_rl.composable_parkour.v32_checkpoint import configure_v32, configure_v321
+    if args_cli.task in finetune_flags:
+        from instinct_rl.composable_parkour.v32_checkpoint import configure_v32, configure_v321, configure_v33a1
 
-        configure = configure_v321 if args_cli.task == v321_task else configure_v32
-        configure(env_cfg, agent_cfg, source=args_cli.finetune_from_v31 or args_cli.finetune_from_v32,
+        configure = {v32_task: configure_v32, v321_task: configure_v321, v33a1_task: configure_v33a1}[args_cli.task]
+        source_flag = finetune_flags[args_cli.task]
+        configure(env_cfg, agent_cfg, source=getattr(args_cli, source_flag),
                   resume=resume_path if agent_cfg.resume else None, overrides=hydra_args)
     elif joint_task:
         from instinct_rl.composable_parkour.joint_config import configure_joint
@@ -330,10 +334,8 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         print(f"[INFO]: Loading model checkpoint from: {resume_path}")
         # load previously trained model
         runner.load(resume_path)
-    elif args_cli.finetune_from_v31:
-        runner.load(os.path.expanduser(args_cli.finetune_from_v31), finetune_from_v31=True)
-    elif args_cli.finetune_from_v32:
-        runner.load(os.path.expanduser(args_cli.finetune_from_v32), finetune_from_v32=True)
+    elif args_cli.task in finetune_flags:
+        runner.load(os.path.expanduser(getattr(args_cli, source_flag)), **{source_flag: True})
     elif getattr(agent_cfg, "init_checkpoint", None):
         runner.initialize_from_student(agent_cfg.init_checkpoint)
 

@@ -1,4 +1,4 @@
-"""Bind the V3.2/V3.2.1 scene before gym.make, then migrate reusable state."""
+"""Bind the Stage 3 fine-tuning scene before gym.make, then migrate reusable state."""
 
 from pathlib import Path
 
@@ -15,7 +15,7 @@ def sync_scene(cfg):
 
 
 def check_source(state, version="v31"):
-    name = {"v31": "V3.1", "v32": "V3.2"}[version]
+    name = {"v31": "V3.1", "v32": "V3.2", "v321": "V3.2.1"}[version]
     if state.get(f"stage3_{version}_version") != 1:
         raise ValueError(f"--finetune_from_{version} requires a complete Stage 3 {name} checkpoint.")
     warm = state.get("critic_warmup_state", {})
@@ -35,22 +35,31 @@ def check_source(state, version="v31"):
 
 def _inherit(cfg, algo, saved, overrides, previous):
     # Hydra has already applied explicit settings to cfg. Keep them even if
-    # they equal a default. The two transfers replace different distributions.
+    # they equal a default. Each transfer replaces different settings.
     skip = {arg.split("=", 1)[0].lstrip("+") for arg in overrides}
     if previous == "v31":
         skip.update("env.transition." + key for key in (
             "loco_fractions", "timeout_s", "edge_start", "platform_hold_s", "platform_margin"))
         skip.update(("env.group_fractions", "env.v3.ground_timeout_s", "env.v3.loco", "env.v3.walk_bc"))
-    else:
+    elif previous == "v32":
         # The six-entry tuple and fixed pivot speed are obsolete in V3.2.1.
         skip.update(("env.v3.commands.core_probs", "env.v3.commands.yaw_rps"))
+    elif previous == "v321":
+        # Keep V3.3-A.1's own learning rate even when restoring Adam moments.
+        skip.update(("agent.algorithm.learning_rate", "env.group_fractions"))
 
     def selected(values, path):
         return {k: selected(v, path + k + ".") if isinstance(v, dict) else v
                 for k, v in values.items() if path + k not in skip}
 
-    _restore(cfg, selected(saved["env"], "env."))
-    if previous == "v32":
+    env = selected(saved["env"], "env.")
+    if previous == "v321":
+        # _restore assigns a dict as a unit. Retain explicitly overridden keys.
+        commands = env.get("v3", {}).get("commands", {})
+        if "core_probs" in commands:
+            commands["core_probs"] = {**cfg.v3.commands.core_probs, **commands["core_probs"]}
+    _restore(cfg, env)
+    if previous in ("v32", "v321"):
         _restore(algo, selected(saved["algorithm"], "agent.algorithm."))
     # The ring cursor and allocation belong to the source dataset.
     algo.replay_capacity = saved["algorithm"]["replay_capacity"]
@@ -64,6 +73,10 @@ def configure_v321(cfg, agent, *, source=None, resume=None, overrides=()):
     _configure(cfg, agent, source, resume, overrides, "v32", "v321", "V3.2.1")
 
 
+def configure_v33a1(cfg, agent, *, source=None, resume=None, overrides=()):
+    _configure(cfg, agent, source, resume, overrides, "v321", "v33a1", "V3.3-A.1")
+
+
 def _configure(cfg, agent, source, resume, overrides, previous, current, name):
     """The source path is required only at migration. Resume is self-contained except for the manifest."""
     if bool(source) == bool(resume):
@@ -73,18 +86,19 @@ def _configure(cfg, agent, source, resume, overrides, previous, current, name):
     algo = agent.algorithm
     if source:
         check_source(state, previous)
-        _inherit(cfg, algo, state["joint_config"], overrides, previous)
+    elif state.get(f"stage3_{current}_version") != 1:
+        raise ValueError(f"{name} resume needs a {name} checkpoint. Use --finetune_from_{previous} to migrate.")
+    saved = state["joint_config"]
+    if (previous if source else current) == "v321":
+        # V3.2.1 checkpoints before the probability change stored one sign's share.
+        commands = saved["env"]["v3"]["commands"]
+        if "yaw_atom_probability" in commands:
+            commands["yaw_full_scale_probability"] = 2. * commands.pop("yaw_atom_probability")
+        if any(arg.startswith("env.v3.commands.yaw_full_scale_probability=") for arg in overrides):
+            commands.pop("yaw_full_scale_probability", None)
+    if source:
+        _inherit(cfg, algo, saved, overrides, previous)
     else:
-        if state.get(f"stage3_{current}_version") != 1:
-            raise ValueError(f"{name} resume needs a {name} checkpoint. Use --finetune_from_{previous} to migrate.")
-        saved = state["joint_config"]
-        if current == "v321":
-            # Older V3.2.1 checkpoints stored the probability for a single sign.
-            commands = saved["env"]["v3"]["commands"]
-            if "yaw_atom_probability" in commands:
-                commands["yaw_full_scale_probability"] = 2. * commands.pop("yaw_atom_probability")
-            if any(arg.startswith("env.v3.commands.yaw_full_scale_probability=") for arg in overrides):
-                commands.pop("yaw_full_scale_probability", None)
         _restore(cfg, saved["env"])
         _restore(algo, saved["algorithm"])
     agent.init_checkpoint = algo.fusion_checkpoint = None
@@ -102,6 +116,10 @@ def migrate_v31(state, path, alg):
 
 def migrate_v32(state, path, alg):
     return _migrate(state, path, alg, "v32", "v321")
+
+
+def migrate_v321(state, path, alg):
+    return _migrate(state, path, alg, "v321", "v33a1")
 
 
 def _migrate(state, path, alg, previous, current):

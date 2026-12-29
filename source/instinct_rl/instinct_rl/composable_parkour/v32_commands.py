@@ -38,7 +38,8 @@ class CommandCoverage:
         s, seq, segment = term.stage, term.sequence, term.segment
         ground = s.loco & (s.loco_type == GROUND)
         first = term.age_steps == 0
-        ordinary = s.loco & (s.loco_type != EDGE) & (seq < 0) & first
+        # A later task can run a timed segment outside the A-E sequence table.
+        ordinary = s.loco & (s.loco_type != EDGE) & (segment < 0) & first
         started = ground & (seq >= 0) & (segment == 0) & first
         last = (segment + 1 == term._lengths[seq]) & (term.age_steps + 1 == term.duration_steps)
         completed = ground & (seq >= 0) & last & ~fall & ~wrong
