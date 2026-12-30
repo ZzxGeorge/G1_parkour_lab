@@ -1,4 +1,4 @@
-"""Standalone Stage 4A D435i sensor and policy backend for MuJoCo."""
+"""Shared Stage 4A/5A D435i sensor and policy backend for MuJoCo."""
 
 import importlib.util
 from pathlib import Path
@@ -36,7 +36,7 @@ def load_depth_policy(path: Path):
     def predict(observation):
         raw = np.asarray(observation, dtype=np.float32)
         if raw.shape != (6612,) or not np.isfinite(raw).all():
-            raise ValueError("Expected one finite Stage 4A 6612D observation.")
+            raise ValueError("Expected one finite 6612D depth observation.")
         return actor(torch.from_numpy(raw)[None])[0].numpy()
 
     predict.metadata = metadata

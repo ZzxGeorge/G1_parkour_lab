@@ -133,6 +133,18 @@ bash play.sh --task "$PLAY" --checkpoint "$MODEL" --exportonnx
 
 图形回放可替换为 `--play_group loco`、`down` 或 `all`，综合回放建议 6 个环境。ONNX 导出在 AppLauncher 之前完成，输出模型同目录下的 `exported/model_N.onnx` 和 `exported/model_N.json`，输入 `obs[N,6612]`，输出 `actions[N,29]`。导出器会检查数值并打印最大动作绝对误差。
 
+### Python MuJoCo Sim2Sim 交互回放
+
+`scripts/sim2sim/play_stage5a.py` 只扫描 5A 的训练目录。省略 `--checkpoint` 时可在终端选择运行记录，每个记录取迭代数最大的 `model_N.pt`。也可以直接指定模型文件或运行目录。播放器使用在线 Actor、CNN 和 RMS，无需导出、教师、AMP 或 Isaac Sim。
+
+```bash
+python scripts/sim2sim/play_stage5a.py --spawn ground --speed 0.8 --show-depth-camera
+python scripts/sim2sim/play_stage5a.py --checkpoint "$MODEL" --spawn platform --speed 0.8 --show-depth-camera
+python scripts/sim2sim/play_stage5a.py --checkpoint "$MODEL" --spawn flat --headless --command 0.8 0 0 --seconds 10
+```
+
+沿用 4A 的 D435i 四帧预览和键盘控制。W/S 前后，A/D 侧移，Q/E 转向，可组合按键。空格停车，L 调限速，P 暂停，R 复位，Esc 退出。带箱体的场景可用 G/T 切换地面和台面起点。通过 `--platform-length`、`--platform-width`、`--platform-height` 调整箱体尺寸，单位为米。
+
 ### MuJoCo 配对筛查
 
 ```bash
@@ -157,6 +169,7 @@ python scripts/sim2sim/eval_stage4a.py --checkpoint "$MODEL" --trials 20 --seed 
 | 目录 | 涉及文件 |
 |---|---|
 | `scripts/instinct_rl/` | `train.py`、`play.py` |
+| `scripts/sim2sim/` | `play_stage5a.py`、`play_depth_6612.py`、`depth_robot.py` |
 | `source/instinctlab/instinctlab/tasks/shadowing/perceptive/config/g1/` | `__init__.py`、`composable_depth_stage5a_cfg.py`、`stage5a_sensors.py`、`depth_distillation_utils.py`、`agents/instinct_rl_composable_depth_stage5a_cfg.py` |
 | `source/instinct_rl/instinct_rl/composable_parkour/` | `depth_stage5a.py`、`stage5a_checkpoint.py` |
 | `source/instinct_rl/instinct_rl/algorithms/` | `composable_depth_stage5a_ppo.py`、`__init__.py`、`ppo.py`、`action_keep_ppo.py`、`composable_joint_ppo.py` |

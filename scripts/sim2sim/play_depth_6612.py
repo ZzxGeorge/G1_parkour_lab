@@ -32,14 +32,20 @@ def make_robot(args):
     return robot
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def run_depth_player(*, title, experiment):
+    """Use the same D435i, control loop and command UI for both visual policies."""
+    parser = argparse.ArgumentParser(description=f"{title} — standalone MuJoCo Sim2Sim")
     add_scene_arguments(parser)
     parser.add_argument("--show-depth-camera", "--show_depth_camera", action="store_true",
                         help="Display all four input frames with tap indices and capture ages.")
-    return run_player(parser, title="Stage 4A | Depth 6612D",
-                      experiments=("g1_composable_stage4a_depth_dagger_6612d",),
+    return run_player(parser, title=title, experiments=(experiment,),
                       policy_loader=load_policy, robot_factory=make_robot)
+
+
+def main():
+    from instinct_rl.composable_parkour.depth_stage4a import EXPERIMENT
+
+    return run_depth_player(title="Stage 4A | Depth 6612D", experiment=EXPERIMENT)
 
 
 if __name__ == "__main__":
