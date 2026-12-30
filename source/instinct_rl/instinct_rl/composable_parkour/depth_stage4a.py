@@ -1,6 +1,7 @@
 """Stage 4A tensor contracts and standalone deployment. No simulator or teachers needed for inference."""
 
 import hashlib
+import io
 import json
 from pathlib import Path
 
@@ -139,4 +140,39 @@ def export_student(checkpoint, destination):
     expected, actual = policy(raw), restored(raw)
     torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-5)
     destination.with_suffix(".json").write_text(metadata_json, encoding="utf-8")
+    return (actual - expected).abs().max().item()
+
+
+@torch.no_grad()
+def export_student_onnx(checkpoint, destination):
+    """Export the same 6612D student as Play, including RMS and the four-frame CNN."""
+    import onnx
+
+    policy, metadata = load_student(checkpoint)
+    raw = torch.rand(5, DEPTH_DIM, generator=torch.Generator().manual_seed(42))
+    stream = io.BytesIO()
+    torch.onnx.export(
+        policy, raw[:1], stream, opset_version=17, dynamo=False,
+        input_names=["obs"], output_names=["actions"],
+        dynamic_axes={"obs": {0: "batch"}, "actions": {0: "batch"}},
+    )
+    model = onnx.load_model_from_string(stream.getvalue())
+    onnx.checker.check_model(model)
+    # The base training environment includes onnx, but may not have ONNX Runtime.
+    try:
+        import onnxruntime as ort
+    except ImportError:
+        from onnx.reference import ReferenceEvaluator
+
+        session = ReferenceEvaluator(model)
+    else:
+        session = ort.InferenceSession(stream.getvalue(), providers=["CPUExecutionProvider"])
+    actual = torch.from_numpy(session.run(None, {"obs": raw.numpy()})[0])
+    expected = policy(raw)
+    torch.testing.assert_close(actual, expected, atol=1e-5, rtol=1e-4)
+
+    destination = Path(destination)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_bytes(stream.getvalue())
+    destination.with_suffix(".json").write_text(json.dumps(metadata, indent=2), encoding="utf-8")
     return (actual - expected).abs().max().item()

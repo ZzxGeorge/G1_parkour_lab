@@ -65,6 +65,10 @@ bash train.sh --task "$TASK" --headless --num_envs 128 --logger wandb \
 ```bash
 bash play.sh --task "$PLAY" --checkpoint "$STUDENT" --num_envs 1 --play_group up --show_depth_camera
 
+# ONNX, CPU only
+bash play.sh --task "$PLAY" --checkpoint "$STUDENT" --exportonnx
+
+# TorchScript for the existing MuJoCo player
 python scripts/composable_parkour/export_depth_6612.py --checkpoint "$STUDENT"
 JIT="$(dirname "$STUDENT")/exported/$(basename "$STUDENT" .pt).jit"
 
@@ -73,7 +77,11 @@ python scripts/sim2sim/play_depth_6612.py --checkpoint "$JIT" --spawn ground \
   --speed 0.8 --show-depth-camera
 ```
 
-Isaac 的 `--play_group` 也可选 `loco`、`down`、`all`，混合组建议至少 6 环境。Play 用自然起点，不创建高程观测或教师。导出文件内嵌模型、归一化与部署信息，另存同名 JSON。MuJoCo 可直接传 `"$STUDENT"`。W/S 前后，A/D 侧移，Q/E 转向，空格停车，L 调限速，P 暂停，R 复位，G/T 切换地面或台面。无桌面可把 `--show-depth-camera` 换为 `--headless --command 0.8 0 0 --seconds 5`。
+Stage 4A 的 `--exportonnx` 在导入 Isaac Sim 前于 CPU 上运行。可直接指定 checkpoint，或使用 `--load_run 运行目录 --checkpoint model_N.pt`。仅指定目录时选择轮数最大的模型。导出器检查 ONNX 图，并用 ONNX Runtime 或 ONNX 自带参考实现对比 PyTorch 动作输出，通过后写入运行目录下的 `exported/model_N.onnx` 和同名 JSON。
+
+ONNX 使用 opset 17，输入 `obs` 为 float32 的 `[N, 6612]`，输出 `actions` 为 `[N, 29]` 关节偏移。模型内置前 468 维的归一化、深度 CNN 和 Actor。部署端按 JSON 构造历史与四帧预处理深度图，无需再次做本体归一化。控制目标为默认关节角加上输出偏移。
+
+Isaac 的 `--play_group` 也可选 `loco`、`down`、`all`，混合组建议至少 6 环境。Play 用自然起点，不创建高程观测或教师。TorchScript 文件内嵌模型、归一化与部署信息，另存同名 JSON。MuJoCo 可直接传 `"$STUDENT"`。W/S 前后，A/D 侧移，Q/E 转向，空格停车，L 调限速，P 暂停，R 复位，G/T 切换地面或台面。无桌面可把 `--show-depth-camera` 换为 `--headless --command 0.8 0 0 --seconds 5`。
 
 ### 配对筛查与完整 E7 复核
 

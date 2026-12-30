@@ -1,8 +1,11 @@
 """CPU checks with native actor, encoder, optimizer and checkpoint keys. No simulator required."""
 
 import contextlib
+import importlib.util
 import io
+import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -135,6 +138,29 @@ class Stage4ADaggerTest(unittest.TestCase):
             self.assertEqual(cfg.depth_taps, (12, 6, 2, 0))
             self.assertEqual(cfg.depth_camera.fx, 442.)
             torch.testing.assert_close(actor(self.raw), expected)
+
+    @unittest.skipUnless(importlib.util.find_spec("onnx"), "ONNX is required for export")
+    def test_play_exports_onnx_without_sim_or_teacher(self):
+        from onnx.reference import ReferenceEvaluator
+
+        alg, norm = self.build()
+        norm(self.raw)
+        expected = alg.actor_critic.act_inference(norm.eval()(self.raw))
+        checkpoint = self.folder / "model_7000.pt"
+        torch.save(dict(alg.state_dict(), policy_normalizer_state_dict=norm.state_dict()), checkpoint)
+        self.teacher_path.unlink()
+        subprocess.run([
+            sys.executable, str(ROOT / "scripts/instinct_rl/play.py"),
+            "--task", "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0",
+            "--checkpoint", str(checkpoint), "--exportonnx", "--headless",
+        ], check=True)
+        out = self.folder / "exported/model_7000.onnx"
+        meta = json.loads(out.with_suffix(".json").read_text(encoding="utf-8"))
+        self.assertEqual(meta["depth_shape"], list(DEPTH_SHAPE))
+        session = ReferenceEvaluator(out.read_bytes())
+        for n in (1, 8):
+            actions = session.run(["actions"], {"obs": self.raw[:n].numpy()})[0]
+            torch.testing.assert_close(torch.from_numpy(actions), expected[:n], atol=1e-5, rtol=1e-4)
 
 
 if __name__ == "__main__":

@@ -4,13 +4,15 @@
 
 import argparse
 import os
+from pathlib import Path
 import subprocess
 import sys
 
-from isaaclab.app import AppLauncher
-
 # local imports
 import cli_args  # isort: skip
+
+STAGE4A_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
+STAGE4A_PLAY_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0"
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Play an RL agent with Instinct-RL.")
@@ -129,7 +131,35 @@ parser.add_argument(
 )
 # append Instinct-RL cli arguments
 cli_args.add_instinct_rl_args(parser)
+
+# Stage 4A stores the full deployment contract in the checkpoint. Export it on
+# CPU before importing Isaac Sim, without a scene, camera, teacher or PPO runner.
+if "--exportonnx" in sys.argv:
+    export_args, _ = parser.parse_known_args()
+    if export_args.task in (STAGE4A_PLAY_TASK, STAGE4A_TASK):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "source/instinct_rl"))
+        from instinct_rl.composable_parkour.depth_stage4a import EXPERIMENT, export_student_onnx
+
+        checkpoint = Path(export_args.checkpoint).expanduser() if export_args.checkpoint else None
+        if export_args.load_run and (checkpoint is None or not checkpoint.is_file()):
+            run = Path(export_args.load_run).expanduser()
+            if not run.is_dir():
+                run = Path("logs/instinct_rl") / EXPERIMENT / run
+            if checkpoint is None:
+                models = (p for p in run.glob("model_*.pt") if p.stem[6:].isdigit())
+                checkpoint = max(models, key=lambda p: int(p.stem[6:]), default=None)
+            else:
+                checkpoint = run / checkpoint
+        if checkpoint is None or not checkpoint.is_file():
+            parser.error("Stage 4A ONNX export requires --checkpoint FILE or --load_run RUN [--checkpoint model_N.pt].")
+        destination = checkpoint.resolve().parent / "exported" / checkpoint.with_suffix(".onnx").name
+        error = export_student_onnx(checkpoint, destination)
+        print(f"Stage 4A ONNX {destination}, metadata {destination.with_suffix('.json')}, max |Δaction|={error:.3g}")
+        sys.exit(0)
+
 # append AppLauncher cli args
+from isaaclab.app import AppLauncher
+
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
 stage2_play_tasks = {
@@ -195,7 +225,6 @@ import math
 import numpy as np
 import time
 import torch
-from pathlib import Path
 
 from instinct_rl.runners import OnPolicyRunner
 
@@ -277,7 +306,7 @@ def main():
     log_root_path = os.path.join("logs", "instinct_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     agent_cfg.load_run = args_cli.load_run
-    stage4a = args_cli.task == "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0"
+    stage4a = args_cli.task == STAGE4A_PLAY_TASK
     if stage4a and args_cli.checkpoint and os.path.isfile(args_cli.checkpoint):
         resume_path = os.path.abspath(args_cli.checkpoint)
         log_dir = os.path.dirname(resume_path)
@@ -307,7 +336,7 @@ def main():
     if stage4a:
         from instinct_rl.composable_parkour.depth_stage4a import apply_camera_settings, load_student
 
-        if args_cli.env_cfg or args_cli.agent_cfg or args_cli.exportonnx or args_cli.aux_reward or args_cli.sample:
+        if args_cli.env_cfg or args_cli.agent_cfg or args_cli.aux_reward or args_cli.sample:
             raise ValueError("Use the deterministic Stage 4A Play config. For TorchScript use export_depth_6612.py.")
         policy, metadata = load_student(resume_path, env_cfg.sim.device)
         apply_camera_settings(env_cfg, metadata)
