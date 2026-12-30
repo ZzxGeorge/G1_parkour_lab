@@ -41,6 +41,7 @@ from instinct_rl.utils.utils import get_subobs_size
 
 class PPO:
     actor_critic: ActorCritic
+    storage_class = RolloutStorage
 
     def __init__(
         self,
@@ -118,7 +119,7 @@ class PPO:
         self.transition = RolloutStorage.Transition()
         obs_size = get_subobs_size(obs_format["policy"])
         critic_obs_size = get_subobs_size(obs_format.get("critic")) if "critic" in obs_format else None
-        self.storage = RolloutStorage(
+        self.storage = self.storage_class(
             num_envs,
             num_transitions_per_env,
             [obs_size],

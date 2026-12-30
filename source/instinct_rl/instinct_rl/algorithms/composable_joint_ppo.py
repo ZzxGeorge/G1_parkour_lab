@@ -22,6 +22,7 @@ from .ppo import PPO
 class ComposableJointPPO(ComposableTransitionPPO):
     checkpoint_key = "stage3_joint_version"
     checkpoint_name = "Stage 3 joint"
+    task_weight, style_scale = .70, 4.
     switches = ("loco_amp_enabled", "walk_teacher", "walk_bc_coef", "skill_keep_coef", "group_adv_norm",
                 "selection_flat_tolerance")
 
@@ -184,7 +185,8 @@ class ComposableJointPPO(ComposableTransitionPPO):
             if self.prior.ready:
                 score = self.prior.model(features)
                 # Fusion's task weight was already applied to the walking terms in the env.
-                _, raw, style = mix_rewards(task, score, valid, task_weight=.70, style_scale=4.)
+                _, raw, style = mix_rewards(task, score, valid, task_weight=self.task_weight,
+                                            style_scale=self.style_scale)
                 style = style * gate[:, None]
                 mixed = task + style
                 self.totals[1].add_(raw.sum())

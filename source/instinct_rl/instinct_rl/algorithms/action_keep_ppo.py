@@ -24,6 +24,8 @@ class ActionKeepStorage(RolloutStorage):
 
 
 class ActionKeepPPO(CriticWarmupPPO):
+    storage_class = ActionKeepStorage
+
     def __init__(self, actor_critic, action_keep_coef=1.0, action_keep_late_weight=0.1,
                  action_keep_late_weight_on_resume=None, **kwargs):
         for name, value in (("action_keep_coef", action_keep_coef),
@@ -48,12 +50,6 @@ class ActionKeepPPO(CriticWarmupPPO):
         self.reference_policy = deepcopy(self.actor_critic).eval().requires_grad_(False)
         normalizer = self._normalizer_template
         self.reference_normalizer = deepcopy(normalizer).eval().requires_grad_(False) if normalizer is not None else None
-
-    def init_storage(self, *args, **kwargs):
-        super().init_storage(*args, **kwargs)
-        old = self.storage
-        self.storage = ActionKeepStorage(old.num_envs, old.num_transitions_per_env,
-            old.obs_shape, old.critic_obs_shape, old.actions_shape, old.num_rewards, self.device)
 
     def prepare_observation_pack(self, pack):
         # Keep the SAME noisy/history observation, before the learner normalizer.

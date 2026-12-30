@@ -176,10 +176,14 @@ class OnPolicyRunner:
         # Fusion checkpoints must agree with the number of completed control
         # steps. Existing experiments retain their zero-based periodic names.
         completed_saves = getattr(self.alg, "save_completed_iterations", False)
+        set_stage5a_iteration = getattr(getattr(self.env, "unwrapped", None), "set_stage5a_iteration", None)
         rollout_log = getattr(self.alg, "rollout_log", None)
         tot_start_time = time.time()
         start = time.time()
         while self.current_learning_iteration < tot_iter:
+            if set_stage5a_iteration is not None:
+                # Only newly captured frames and proprioceptive samples see the next strength.
+                set_stage5a_iteration(self.current_learning_iteration)
             # Rollout
             with torch.inference_mode(self.cfg.get("inference_mode_rollout", True)):
                 for i in range(self.num_steps_per_env):
@@ -508,7 +512,9 @@ class OnPolicyRunner:
         if sum(sources) > 1:
             raise ValueError("Choose a single checkpoint migration source.")
         migrating = any(sources)
-        loaded_dict = torch.load(path, weights_only=True, map_location="cpu" if migrating else None)
+        # Keep the full visual training snapshot off GPU until each module copies its own state.
+        load_cpu = migrating or hasattr(self.alg, "initialize_stage5a")
+        loaded_dict = torch.load(path, weights_only=True, map_location="cpu" if load_cpu else None)
         if finetune_from_v31:
             loaded_dict = self.alg.import_v31(loaded_dict, path)
         elif finetune_from_v32:
@@ -556,6 +562,10 @@ class OnPolicyRunner:
 
     def initialize_from_student(self, path):
         """Start PPO with the distilled actor/encoders and a fresh critic/optimizer."""
+        if hasattr(self.alg, "initialize_stage5a"):
+            self.cfg["init_checkpoint"] = self.alg.initialize_stage5a(path, self.cfg["amp_source_checkpoint"])
+            return
+
         from instinct_rl.utils.student_checkpoint import initialize_student
 
         source = initialize_student(

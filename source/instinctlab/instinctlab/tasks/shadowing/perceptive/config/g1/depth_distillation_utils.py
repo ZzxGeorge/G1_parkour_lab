@@ -101,7 +101,7 @@ def _blur_kernel(sigma, device, dtype):
                         device=device, dtype=dtype).view(1, 1, 3, 3)
 
 
-def _randomize_depth(z, valid, near, far, noise_std_m, dropout_prob, dr):
+def _randomize_depth(z, valid, near, far, noise_std_m, dropout_prob, dr, *, gaussian=None, return_valid=False):
     """Batched image-space approximation of stereo failures, in metres."""
     for name in ("edge_dropout_prob", "patch_dropout_prob", "blur_prob", "ood_frame_prob"):
         if not 0 <= getattr(dr, name) <= 1:
@@ -128,7 +128,8 @@ def _randomize_depth(z, valid, near, far, noise_std_m, dropout_prob, dr):
 
     # Interpolate noise scale between the near and far endpoints. The same
     # standard-normal draw can supply replacement pixels on OOD frames.
-    gaussian = torch.randn_like(z)
+    if gaussian is None:
+        gaussian = torch.randn_like(z)
     sigma = noise_std_m + (dr.far_noise_std_m - noise_std_m) * ((z - near) / (far - near))
     value = z + gaussian * sigma
     if dr.blur_prob:
@@ -146,6 +147,10 @@ def _randomize_depth(z, valid, near, far, noise_std_m, dropout_prob, dr):
         # Replace a single capture, never the proprioception or whole history.
         failed = torch.rand((n, 1, 1), device=z.device) < dr.ood_frame_prob
         image = torch.where(failed, (0.5 + 0.25 * gaussian).clamp_(0, 1), image)
+        if return_valid:
+            valid = valid & ~failed
+    if return_valid:
+        return image, valid
     return image
 
 

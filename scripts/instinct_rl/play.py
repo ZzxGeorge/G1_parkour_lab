@@ -13,6 +13,8 @@ import cli_args  # isort: skip
 
 STAGE4A_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
 STAGE4A_PLAY_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0"
+STAGE5A_TASK = "Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0"
+STAGE5A_PLAY_TASK = "Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-Play-v0"
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Play an RL agent with Instinct-RL.")
@@ -26,8 +28,8 @@ parser.add_argument("--num_envs", type=int, default=None, help="Number of enviro
 parser.add_argument("--seed", type=int, default=None, help="Seed environment startup randomization for playback.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--play_group", choices=("all", "loco", "up", "down"), default="all",
-                    help="Stage 4A natural-start playback group.")
-parser.add_argument("--show_depth_camera", action="store_true", help="Preview the Stage 4A student's four depth inputs.")
+                    help="Stage 4A/5A natural-start playback group.")
+parser.add_argument("--show_depth_camera", action="store_true", help="Preview the visual actor's four depth inputs.")
 parser.add_argument(
     "--stage2_approach_box",
     action="store_true",
@@ -132,13 +134,20 @@ parser.add_argument(
 # append Instinct-RL cli arguments
 cli_args.add_instinct_rl_args(parser)
 
-# Stage 4A stores the full deployment contract in the checkpoint. Export it on
+# Stages 4A and 5A store the full deployment contract in the checkpoint. Export it on
 # CPU before importing Isaac Sim, without a scene, camera, teacher or PPO runner.
 if "--exportonnx" in sys.argv:
     export_args, _ = parser.parse_known_args()
-    if export_args.task in (STAGE4A_PLAY_TASK, STAGE4A_TASK):
+    if export_args.task in (STAGE4A_PLAY_TASK, STAGE4A_TASK, STAGE5A_PLAY_TASK, STAGE5A_TASK):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "source/instinct_rl"))
-        from instinct_rl.composable_parkour.depth_stage4a import EXPERIMENT, export_student_onnx
+        from instinct_rl.composable_parkour.depth_stage4a import export_student_onnx
+
+        if export_args.task in (STAGE5A_PLAY_TASK, STAGE5A_TASK):
+            from instinct_rl.composable_parkour.stage5a_checkpoint import EXPERIMENT
+            stage = "Stage 5A"
+        else:
+            from instinct_rl.composable_parkour.depth_stage4a import EXPERIMENT
+            stage = "Stage 4A"
 
         checkpoint = Path(export_args.checkpoint).expanduser() if export_args.checkpoint else None
         if export_args.load_run and (checkpoint is None or not checkpoint.is_file()):
@@ -151,10 +160,10 @@ if "--exportonnx" in sys.argv:
             else:
                 checkpoint = run / checkpoint
         if checkpoint is None or not checkpoint.is_file():
-            parser.error("Stage 4A ONNX export requires --checkpoint FILE or --load_run RUN [--checkpoint model_N.pt].")
+            parser.error("ONNX export requires --checkpoint FILE or --load_run RUN [--checkpoint model_N.pt].")
         destination = checkpoint.resolve().parent / "exported" / checkpoint.with_suffix(".onnx").name
         error = export_student_onnx(checkpoint, destination)
-        print(f"Stage 4A ONNX {destination}, metadata {destination.with_suffix('.json')}, max |Δaction|={error:.3g}")
+        print(f"{stage} ONNX {destination}, metadata {destination.with_suffix('.json')}, max |Δaction|={error:.3g}")
         sys.exit(0)
 
 # append AppLauncher cli args
@@ -162,6 +171,8 @@ from isaaclab.app import AppLauncher
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
+if args_cli.task == STAGE5A_TASK:
+    args_cli.task = STAGE5A_PLAY_TASK
 stage2_play_tasks = {
     "Instinct-Unified-Height-Dagger-G1-Play-v0",
     "Instinct-Unified-Height-Dagger-Hist5-G1-Play-v0",
@@ -209,7 +220,8 @@ if args_cli.keyboard_control:
     args_cli.num_envs = 1
 # always enable cameras to record video
 if args_cli.video or (args_cli.task or "").startswith((
-    "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO", "Instinct-Composable-Stage4A-Depth"
+    "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO", "Instinct-Composable-Stage4A-Depth",
+    "Instinct-Composable-Stage5A-Depth",
 )):
     args_cli.enable_cameras = True
 
@@ -306,8 +318,8 @@ def main():
     log_root_path = os.path.join("logs", "instinct_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     agent_cfg.load_run = args_cli.load_run
-    stage4a = args_cli.task == STAGE4A_PLAY_TASK
-    if stage4a and args_cli.checkpoint and os.path.isfile(args_cli.checkpoint):
+    standalone_depth = args_cli.task in (STAGE4A_PLAY_TASK, STAGE5A_PLAY_TASK)
+    if standalone_depth and args_cli.checkpoint and os.path.isfile(args_cli.checkpoint):
         resume_path = os.path.abspath(args_cli.checkpoint)
         log_dir = os.path.dirname(resume_path)
     elif agent_cfg.load_run is not None:
@@ -333,13 +345,15 @@ def main():
         env_cfg = load_yaml(os.path.join(log_dir, "params", "env.yaml"))
     env_cfg = cli_args.update_env_cfg(env_cfg, args_cli)
     cli_args.configure_mirror_frame(env_cfg, args_cli, resume_path if agent_cfg.load_run is not None else None)
-    if stage4a:
+    if standalone_depth:
         from instinct_rl.composable_parkour.depth_stage4a import apply_camera_settings, load_student
 
         if args_cli.env_cfg or args_cli.agent_cfg or args_cli.aux_reward or args_cli.sample:
-            raise ValueError("Use the deterministic Stage 4A Play config. For TorchScript use export_depth_6612.py.")
+            raise ValueError("Use the deterministic depth Play config. For TorchScript use export_depth_6612.py.")
         policy, metadata = load_student(resume_path, env_cfg.sim.device)
         apply_camera_settings(env_cfg, metadata)
+        if args_cli.task == STAGE5A_PLAY_TASK:
+            env_cfg.depth_camera.play_delay_s = .02
         env_cfg.play_group = args_cli.play_group
         env_cfg.show_depth_camera = args_cli.show_depth_camera
     # Playback can also use the training task ID or a saved training config.
@@ -556,8 +570,8 @@ def main():
             flush=True,
         )
 
-    if stage4a:
-        # Stage 4A uses the same standalone module as MuJoCo, without an optimizer or teacher.
+    if standalone_depth:
+        # The same standalone module as MuJoCo, without an optimizer or teacher.
         env.reset()
     else:
         ppo_runner = OnPolicyRunner(env, agent_cfg_dict, log_dir=None, device=agent_cfg.device)
