@@ -84,11 +84,12 @@ v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
 v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
 stage4a_task = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
-stage5a_task = "Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0"
-if args_cli.amp_source_checkpoint and (args_cli.task != stage5a_task or args_cli.resume):
-    parser.error("--amp_source_checkpoint is only for a new Stage 5A run.")
-if args_cli.task == stage5a_task and not args_cli.resume and not args_cli.init_checkpoint:
-    parser.error("Pass --init_checkpoint with the Stage 4A student, or --resume for an existing Stage 5A run.")
+stage5a_tasks = ("Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0",
+                 "Instinct-Composable-Stage5A1-Depth-PPO-6612D-G1-v0")
+if args_cli.amp_source_checkpoint and (args_cli.task not in stage5a_tasks or args_cli.resume):
+    parser.error("--amp_source_checkpoint is only for a new Stage 5A or 5A.1 run.")
+if args_cli.task in stage5a_tasks and not args_cli.resume and not args_cli.init_checkpoint:
+    parser.error("Pass --init_checkpoint with the Stage 4A student, or --resume with a same-version checkpoint.")
 finetune_flags = {
     v32_task: "finetune_from_v31", v321_task: "finetune_from_v32",
     v33a1_task: "finetune_from_v321", v33b_task: "finetune_from_v33a1",
@@ -121,7 +122,7 @@ if "LOCAL_RANK" in os.environ:
     args_cli.distributed = True
 
 # always enable cameras to record video
-if args_cli.video or args_cli.task in (stage4a_task, stage5a_task) or (args_cli.task or "").startswith((
+if args_cli.video or args_cli.task in (stage4a_task, *stage5a_tasks) or (args_cli.task or "").startswith((
     "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO"
 )):
     args_cli.enable_cameras = True
@@ -270,7 +271,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
-        if (joint_task or args_cli.task in (stage4a_task, stage5a_task)) and os.path.isfile(
+        if (joint_task or args_cli.task in (stage4a_task, *stage5a_tasks)) and os.path.isfile(
                 os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
             resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         elif os.path.isabs(agent_cfg.load_run):
@@ -279,7 +280,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    if args_cli.task == stage5a_task:
+    if args_cli.task in stage5a_tasks:
         from instinct_rl.composable_parkour.stage5a_checkpoint import configure_stage5a
 
         configure_stage5a(env_cfg, agent_cfg, amp_source=args_cli.amp_source_checkpoint,

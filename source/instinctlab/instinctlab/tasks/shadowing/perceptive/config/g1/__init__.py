@@ -6,19 +6,21 @@ from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
 # Playback needs only the original clean camera stream and the standalone visual actor.
-for suffix, cfg_suffix, runner, entry in (
-    ("", "", "Stage5ARunnerCfg", "composable_depth_stage5a_cfg:ComposableDepthStage5AEnv"),
-    ("-Play", "_PLAY", "Stage5APlayRunnerCfg", "composable_depth_stage4a_cfg:ComposableDepthStage4AEnv"),
-):
-    gym.register(
-        id=f"Instinct-Composable-Stage5A-Depth-PPO-6612D-G1{suffix}-v0",
-        entry_point=f"{task_entry}.{entry}",
-        disable_env_checker=True,
-        kwargs={
-            "env_cfg_entry_point": f"{task_entry}.composable_depth_stage5a_cfg:ComposableDepthStage5AEnvCfg{cfg_suffix}",
-            "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_composable_depth_stage5a_cfg:{runner}",
-        },
-    )
+for version in ("Stage5A", "Stage5A1"):
+    module = f"composable_depth_{version.lower()}_cfg"
+    for suffix, cfg_suffix, runner, entry in (
+        ("", "", "RunnerCfg", "composable_depth_stage5a_cfg:ComposableDepthStage5AEnv"),
+        ("-Play", "_PLAY", "PlayRunnerCfg", "composable_depth_stage4a_cfg:ComposableDepthStage4AEnv"),
+    ):
+        gym.register(
+            id=f"Instinct-Composable-{version}-Depth-PPO-6612D-G1{suffix}-v0",
+            entry_point=f"{task_entry}.{entry}",
+            disable_env_checker=True,
+            kwargs={
+                "env_cfg_entry_point": f"{task_entry}.{module}:ComposableDepth{version}EnvCfg{cfg_suffix}",
+                "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_{module}:{version}{runner}",
+            },
+        )
 
 for suffix, cfg_suffix, runner in (("", "", "Stage4ARunnerCfg"), ("-Play", "_PLAY", "Stage4APlayRunnerCfg")):
     gym.register(

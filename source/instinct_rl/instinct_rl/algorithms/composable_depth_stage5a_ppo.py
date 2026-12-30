@@ -24,12 +24,13 @@ from .ppo import PPO
 SEGMENTS = ("loco", "fast_turn", "approach", "up_core", "down_core", "follow", "push")
 
 
-def keep_segments(command, context, cfg=None):
+def keep_segments(command, context, cfg=None, *, split_follow=False):
     """Classify the action about to be executed, including the entry and recovery actions."""
     group, core, follow, push = context.unbind(1)
     fast = walk_scene(command, group, cfg or WalkBCCfg()) == SCENES.index("fast_turn")
-    skill = torch.where(core.bool(), torch.where(group == UP, 3, 4), torch.where(follow.bool(), 5, 2))
-    return torch.where(push.bool(), 6, torch.where(group == LOCO, fast.long(), skill))
+    follow_id = torch.where(group == UP, 5, 6) if split_follow else 5
+    skill = torch.where(core.bool(), torch.where(group == UP, 3, 4), torch.where(follow.bool(), follow_id, 2))
+    return torch.where(push.bool(), 7 if split_follow else 6, torch.where(group == LOCO, fast.long(), skill))
 
 
 def depth_keep_loss(mean, reference, weight):
@@ -61,12 +62,16 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
     checkpoint_key = "stage5a_version"
     checkpoint_name = "Stage 5A"
     storage_class = DepthKeepStorage
-    switches = (
+    segments = SEGMENTS
+    split_follow = False
+    resume_override_keys = ()
+    common_switches = (
         "keep_enabled", "reference_obs_mode", "group_adv_norm", "selection_flat_tolerance",
         "critic_warmup_iterations", "critic_warmup_learning_rate", "num_learning_epochs", "num_mini_batches",
         "clip_param", "gamma", "lam", "value_loss_coef", "entropy_coef", "max_grad_norm",
         "use_clipped_value_loss", "clip_min_std", "schedule", "desired_kl",
-    ) + tuple("keep_" + name for name in SEGMENTS[:-1])
+    )
+    switches = common_switches + tuple("keep_" + name for name in SEGMENTS[:-1])
 
     def __init__(self, actor_critic, *, keep_enabled=True, reference_obs_mode="stage4a",
                  keep_loco=.25, keep_fast_turn=.15, keep_approach=.25, keep_up_core=.50,
@@ -78,13 +83,13 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
         self.keep_loco, self.keep_fast_turn, self.keep_approach = keep_loco, keep_fast_turn, keep_approach
         self.keep_up_core, self.keep_down_core, self.keep_follow = keep_up_core, keep_down_core, keep_follow
         self._configure_keep()
-        self.keep_totals = torch.zeros(3, len(SEGMENTS), device=self.device)
-        self.segment_ids = torch.arange(len(SEGMENTS), device=self.device)
+        self.keep_totals = torch.zeros(3, len(self.segments), device=self.device)
+        self.segment_ids = torch.arange(len(self.segments), device=self.device)
 
     def _configure_keep(self):
         if self.reference_obs_mode not in ("stage4a", "same_as_actor"):
             raise ValueError("Stage 5A reference_obs_mode must be stage4a or same_as_actor.")
-        weights = [getattr(self, "keep_" + name) for name in SEGMENTS[:-1]]
+        weights = [getattr(self, "keep_" + name) for name in self.segments[:-1]]
         if any(not math.isfinite(w) or w < 0 for w in weights):
             raise ValueError("Stage 5A keep weights must be finite and nonnegative.")
         self.keep_table = torch.tensor([*weights, 0.], device=self.device)
@@ -154,8 +159,8 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
         amp_path = Path(amp_source_checkpoint).expanduser().resolve()
         source = torch.load(init_path, map_location="cpu", weights_only=True, mmap=True)
         amp = torch.load(amp_path, map_location="cpu", weights_only=True, mmap=True)
-        if self.checkpoint_key in source or amp.get("stage3_v33c2_version") != 1:
-            raise ValueError("Stage 5A needs --init_checkpoint from 4A and --amp_source_checkpoint from C.2.")
+        if ("stage5a_version" in source or "stage5a1_version" in source or amp.get("stage3_v33c2_version") != 1):
+            raise ValueError(f"{self.checkpoint_name} needs --init_checkpoint from 4A and --amp_source_checkpoint from C.2.")
         reference = {k: v for k, v in source["model_state_dict"].items() if k.startswith(("actor.", "encoders."))}
         reference.update({"normalizer." + k: v for k, v in source["policy_normalizer_state_dict"].items()})
         self._load_reference(source, reference)
@@ -164,7 +169,7 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
         self.actor_critic.encoders.load_state_dict(self.reference_policy.encoders.state_dict())
         self.policy_normalizer.load_state_dict(self.reference_policy.normalizer.state_dict())
         self.sources = dict(init_checkpoint=str(init_path), amp_source_checkpoint=str(amp_path))
-        print(f"[Stage 5A] 4A visual policy and reference from {init_path}, C.2 AMP from {amp_path}.")
+        print(f"[{self.checkpoint_name}] 4A visual policy and reference from {init_path}, C.2 AMP from {amp_path}.")
         return str(init_path)
 
     def prepare_observation_pack(self, pack):
@@ -179,7 +184,7 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
         if self.keep_enabled:
             raw = obs_pack["reference"].to(self.device)
             context = obs_pack["keep_context"].to(self.device)
-            segment = keep_segments(raw[:, :3], context, self.walk_cfg)
+            segment = keep_segments(raw[:, :3], context, self.walk_cfg, split_follow=self.split_follow)
             s, index = self.storage, self.storage.step
             s.keep_actions[index].copy_(self.reference_policy(raw))
             s.keep_segments[index].copy_(segment)
@@ -218,14 +223,19 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
                 error = (self.storage.mu - self.storage.keep_actions).square().mean(-1)
                 counts = masks.sum((0, 1))
                 sums = (masks * error[..., None]).sum((0, 1))
-            for i, name in enumerate(SEGMENTS):
-                prefix = f"Stage5A/keep/{name}/"
-                self._metrics[prefix + "samples"] = counts[i] / (1 if warmup else self.num_learning_epochs)
-                self._metrics[prefix + "mse"] = sums[i] / counts[i].clamp_min(1.)
-                self._metrics[prefix + "weighted_loss"] = (
-                    contributions[i] / (self.num_learning_epochs * self.num_mini_batches))
+            self._keep_metrics(counts, sums, contributions, warmup)
             self.keep_totals.zero_()
         return losses, stats
+
+    def _keep_metrics(self, counts, sums, contributions, warmup):
+        samples = counts / (1 if warmup else self.num_learning_epochs)
+        mse = sums / counts.clamp_min(1.)
+        weighted = contributions / (self.num_learning_epochs * self.num_mini_batches)
+        for i, name in enumerate(self.segments):
+            prefix = f"Stage5A/keep/{name}/"
+            self._metrics[prefix + "samples"] = samples[i]
+            self._metrics[prefix + "mse"] = mse[i]
+            self._metrics[prefix + "weighted_loss"] = weighted[i]
 
     def state_dict(self):
         # The runner adds both online normalizers and the completed iteration counter.
@@ -234,7 +244,7 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
         replay = self.prior.replay
         # Keep only occupied windows. A view would serialize the whole backing storage.
         windows = replay.data[:replay.size].to("cpu", copy=True)
-        return dict(CriticWarmupPPO.state_dict(self), stage5a_version=1, stage4a=self.metadata,
+        return dict(CriticWarmupPPO.state_dict(self), **{self.checkpoint_key: 1}, stage4a=self.metadata,
                     stage5a_config=dict(env=self.stage.joint_config, algorithm=options),
                     stage5a_sources=self.sources, stage5a_reference=self.reference_policy.state_dict(),
                     transition_state=self.stage.state_dict(),
@@ -246,14 +256,15 @@ class ComposableDepthStage5APPO(ComposableJointPPO):
 
     def load_state_dict(self, state_dict):
         if state_dict.get(self.checkpoint_key) != 1:
-            raise ValueError("Resume requires a Stage 5A checkpoint. Use --init_checkpoint for 4A.")
+            raise ValueError(f"Resume requires a {self.checkpoint_name} checkpoint. Use --init_checkpoint for 4A.")
         for name in ("stage5a_reference", "critic_warmup_state", "optimizer_state_dict", "fusion_disc_optimizer",
                      "policy_normalizer_state_dict", "critic_normalizer_state_dict"):
             if name not in state_dict:
                 raise ValueError(f"Stage 5A resume is missing {name}.")
         self._load_reference(state_dict, state_dict["stage5a_reference"])
         for name in self.switches:
-            setattr(self, name, state_dict["stage5a_config"]["algorithm"][name])
+            if name not in self.resume_override_keys:
+                setattr(self, name, state_dict["stage5a_config"]["algorithm"][name])
         self._configure_keep()
         CriticWarmupPPO.load_state_dict(self, state_dict)
         self.policy_normalizer.load_state_dict(state_dict["policy_normalizer_state_dict"])

@@ -15,6 +15,9 @@ STAGE4A_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
 STAGE4A_PLAY_TASK = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-Play-v0"
 STAGE5A_TASK = "Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0"
 STAGE5A_PLAY_TASK = "Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-Play-v0"
+STAGE5A1_TASK = "Instinct-Composable-Stage5A1-Depth-PPO-6612D-G1-v0"
+STAGE5A1_PLAY_TASK = "Instinct-Composable-Stage5A1-Depth-PPO-6612D-G1-Play-v0"
+DEPTH_PPO_PLAY = {STAGE5A_TASK: STAGE5A_PLAY_TASK, STAGE5A1_TASK: STAGE5A1_PLAY_TASK}
 
 # add argparse arguments
 parser = argparse.ArgumentParser(description="Play an RL agent with Instinct-RL.")
@@ -28,7 +31,7 @@ parser.add_argument("--num_envs", type=int, default=None, help="Number of enviro
 parser.add_argument("--seed", type=int, default=None, help="Seed environment startup randomization for playback.")
 parser.add_argument("--task", type=str, default=None, help="Name of the task.")
 parser.add_argument("--play_group", choices=("all", "loco", "up", "down"), default="all",
-                    help="Stage 4A/5A natural-start playback group.")
+                    help="Stage 4A/5A/5A.1 natural-start playback group.")
 parser.add_argument("--show_depth_camera", action="store_true", help="Preview the visual actor's four depth inputs.")
 parser.add_argument(
     "--stage2_approach_box",
@@ -134,15 +137,19 @@ parser.add_argument(
 # append Instinct-RL cli arguments
 cli_args.add_instinct_rl_args(parser)
 
-# Stages 4A and 5A store the full deployment contract in the checkpoint. Export it on
+# Visual checkpoints store the full deployment contract. Export it on
 # CPU before importing Isaac Sim, without a scene, camera, teacher or PPO runner.
 if "--exportonnx" in sys.argv:
     export_args, _ = parser.parse_known_args()
-    if export_args.task in (STAGE4A_PLAY_TASK, STAGE4A_TASK, STAGE5A_PLAY_TASK, STAGE5A_TASK):
+    export_task = DEPTH_PPO_PLAY.get(export_args.task, export_args.task)
+    if export_task in (STAGE4A_PLAY_TASK, STAGE4A_TASK, *DEPTH_PPO_PLAY.values()):
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "source/instinct_rl"))
         from instinct_rl.composable_parkour.depth_stage4a import export_student_onnx
 
-        if export_args.task in (STAGE5A_PLAY_TASK, STAGE5A_TASK):
+        if export_task == STAGE5A1_PLAY_TASK:
+            from instinct_rl.composable_parkour.stage5a_checkpoint import EXPERIMENT_5A1 as EXPERIMENT
+            stage = "Stage 5A.1"
+        elif export_task == STAGE5A_PLAY_TASK:
             from instinct_rl.composable_parkour.stage5a_checkpoint import EXPERIMENT
             stage = "Stage 5A"
         else:
@@ -171,8 +178,7 @@ from isaaclab.app import AppLauncher
 
 AppLauncher.add_app_launcher_args(parser)
 args_cli = parser.parse_args()
-if args_cli.task == STAGE5A_TASK:
-    args_cli.task = STAGE5A_PLAY_TASK
+args_cli.task = DEPTH_PPO_PLAY.get(args_cli.task, args_cli.task)
 stage2_play_tasks = {
     "Instinct-Unified-Height-Dagger-G1-Play-v0",
     "Instinct-Unified-Height-Dagger-Hist5-G1-Play-v0",
@@ -219,9 +225,8 @@ if args_cli.keyboard_control:
         parser.error("Keyboard speeds must be positive.")
     args_cli.num_envs = 1
 # always enable cameras to record video
-if args_cli.video or (args_cli.task or "").startswith((
+if args_cli.video or args_cli.task in DEPTH_PPO_PLAY.values() or (args_cli.task or "").startswith((
     "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO", "Instinct-Composable-Stage4A-Depth",
-    "Instinct-Composable-Stage5A-Depth",
 )):
     args_cli.enable_cameras = True
 
@@ -318,7 +323,7 @@ def main():
     log_root_path = os.path.join("logs", "instinct_rl", agent_cfg.experiment_name)
     log_root_path = os.path.abspath(log_root_path)
     agent_cfg.load_run = args_cli.load_run
-    standalone_depth = args_cli.task in (STAGE4A_PLAY_TASK, STAGE5A_PLAY_TASK)
+    standalone_depth = args_cli.task in (STAGE4A_PLAY_TASK, *DEPTH_PPO_PLAY.values())
     if standalone_depth and args_cli.checkpoint and os.path.isfile(args_cli.checkpoint):
         resume_path = os.path.abspath(args_cli.checkpoint)
         log_dir = os.path.dirname(resume_path)
@@ -352,7 +357,7 @@ def main():
             raise ValueError("Use the deterministic depth Play config. For TorchScript use export_depth_6612.py.")
         policy, metadata = load_student(resume_path, env_cfg.sim.device)
         apply_camera_settings(env_cfg, metadata)
-        if args_cli.task == STAGE5A_PLAY_TASK:
+        if args_cli.task in DEPTH_PPO_PLAY.values():
             env_cfg.depth_camera.play_delay_s = .02
         env_cfg.play_group = args_cli.play_group
         env_cfg.show_depth_camera = args_cli.show_depth_camera

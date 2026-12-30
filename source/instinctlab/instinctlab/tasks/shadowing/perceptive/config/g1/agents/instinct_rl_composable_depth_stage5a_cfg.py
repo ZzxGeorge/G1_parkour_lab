@@ -16,7 +16,7 @@ class Stage5ANormalizersCfg(DepthNormalizersCfg):
 
 
 @configclass
-class Stage5AAlgorithmCfg(UnifiedHeightPpoAlgorithmCfg):
+class Stage5ABaseAlgorithmCfg(UnifiedHeightPpoAlgorithmCfg):
     class_name = "ComposableDepthStage5APPO"
     critic_warmup_iterations: int = 300
     critic_warmup_learning_rate: float = 1.e-4
@@ -37,6 +37,10 @@ class Stage5AAlgorithmCfg(UnifiedHeightPpoAlgorithmCfg):
     keep_approach: float = .25
     keep_up_core: float = .50
     keep_down_core: float = .50
+
+
+@configclass
+class Stage5AAlgorithmCfg(Stage5ABaseAlgorithmCfg):
     keep_follow: float = .25
 
 
