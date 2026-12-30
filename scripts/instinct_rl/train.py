@@ -46,7 +46,7 @@ parser.add_argument(
     help="G1 AMP expert and RSI clips: mixed (100 PHP + 17 WalkandRun, default) or walkandrun (17 only).",
 )
 parser.add_argument("--init_checkpoint", type=str, default=None,
-                    help="Initialize a PPO actor + normalizer from a distilled student PT (Stage 5A uses Stage 4A).")
+                    help="Initialize the actor and normalizer from a distilled student PT (4A.1 and 5A use 4A).")
 parser.add_argument("--amp_source_checkpoint", help="Stage 5A fresh run only. Full C.2 checkpoint for Fusion AMP.")
 finetune = parser.add_mutually_exclusive_group()
 finetune.add_argument("--finetune_from_v31", help="Start Stage 3 V3.2 from a complete post-warmup V3.1 checkpoint.")
@@ -84,6 +84,7 @@ v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
 v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
 stage4a_task = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
+stage4a1_task = "Instinct-Composable-Stage4A1-Depth-DAgger-6612D-G1-v0"
 stage5a_tasks = ("Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0",
                  "Instinct-Composable-Stage5A1-Depth-PPO-6612D-G1-v0")
 if args_cli.amp_source_checkpoint and (args_cli.task not in stage5a_tasks or args_cli.resume):
@@ -122,7 +123,7 @@ if "LOCAL_RANK" in os.environ:
     args_cli.distributed = True
 
 # always enable cameras to record video
-if args_cli.video or args_cli.task in (stage4a_task, *stage5a_tasks) or (args_cli.task or "").startswith((
+if args_cli.video or args_cli.task in (stage4a_task, stage4a1_task, *stage5a_tasks) or (args_cli.task or "").startswith((
     "Instinct-Unified-Depth-Dagger", "Instinct-Masked-Transition-Depth-PPO"
 )):
     args_cli.enable_cameras = True
@@ -218,9 +219,9 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
         print(f"[Height DAgger] Mirror frame={frame}, legacy_link_velocity={env_cfg.legacy_link_velocity}")
     if args_cli.init_checkpoint:
         if not getattr(agent_cfg, "requires_student_init", False):
-            raise ValueError("--init_checkpoint requires a PPO task with student initialization.")
+            raise ValueError("--init_checkpoint requires a task with student initialization.")
         if agent_cfg.resume:
-            raise ValueError("Use either --init_checkpoint for new PPO or --resume for existing PPO.")
+            raise ValueError("Use either --init_checkpoint for a fresh run or --resume for an existing run.")
         agent_cfg.init_checkpoint = args_cli.init_checkpoint
     if getattr(agent_cfg, "requires_student_init", False) and not agent_cfg.resume:
         if not agent_cfg.init_checkpoint:
@@ -271,7 +272,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
-        if (joint_task or args_cli.task in (stage4a_task, *stage5a_tasks)) and os.path.isfile(
+        if (joint_task or args_cli.task in (stage4a_task, stage4a1_task, *stage5a_tasks)) and os.path.isfile(
                 os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
             resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         elif os.path.isabs(agent_cfg.load_run):
@@ -285,13 +286,20 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
 
         configure_stage5a(env_cfg, agent_cfg, amp_source=args_cli.amp_source_checkpoint,
                           resume=resume_path if agent_cfg.resume else None, overrides=hydra_args)
-    elif args_cli.task == stage4a_task:
+    elif args_cli.task in (stage4a_task, stage4a1_task):
         from instinct_rl.composable_parkour.depth_stage4a import apply_camera_settings, student_metadata
         from instinctlab.tasks.shadowing.perceptive.config.g1.composable_depth_stage4a_cfg import camera_metadata
 
         teacher = agent_cfg.algorithm.teachers[0]
-        if agent_cfg.resume:
+        if args_cli.task == stage4a1_task:
+            from instinct_rl.composable_parkour.depth_stage4a1 import configure_stage4a1
+
+            configure_stage4a1(env_cfg, agent_cfg, resume=resume_path if agent_cfg.resume else None,
+                               teacher_path=args_cli.teacher_checkpoint, overrides=hydra_args)
+        elif agent_cfg.resume:
             saved = torch.load(resume_path, map_location="cpu", weights_only=True, mmap=True)
+            if "stage4a1_version" in saved:
+                raise ValueError("Use the Stage 4A.1 task to resume a Stage 4A.1 student.")
             apply_camera_settings(env_cfg, student_metadata(saved))
             teacher["checkpoint"] = args_cli.teacher_checkpoint or saved["stage4a_teacher"]["checkpoint"]
             del saved

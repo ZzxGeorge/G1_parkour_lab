@@ -138,13 +138,16 @@ class DepthStage4AState(V33C2State):
         self.stats.latch_contacts(self, s, e.core)
         self.just_recovered.copy_(e.recover)
         self.commands.update()
+        self.step_info = self._step_info(e)
+        return self.done
+
+    def _step_info(self, e):
         # Snapshot before automatic reset, with phase aligned to the outgoing decision.
-        self.step_info = dict(
+        return dict(
             group=self.group, phase=(~self.loco).long() + e.core + 2 * e.post,
             requires_cross=self.commands.requires_cross.clone(), recovered=self.recovered.clone(),
             success=e.completed, fall=e.fall,
         )
-        return self.done
 
 
 class ComposableDepthStage4AEnv(ComposableV33C2Env):
@@ -156,6 +159,10 @@ class ComposableDepthStage4AEnv(ComposableV33C2Env):
             cfg.group_fractions = groups[cfg.play_group]
         cfg.scene.motion_reference.motion_buffers["mirror"].group_fractions = cfg.group_fractions
         configure_depth_camera(cfg)  # resolve final camera overrides before spawning
+        self._init_depth(cfg)
+        super().__init__(cfg, *args, **kwargs)
+
+    def _init_depth(self, cfg):
         phase = 0.
         if cfg.depth_camera.randomize_capture_phase and cfg.observations.policy.enable_corruption:
             generator = torch.Generator().manual_seed(int(cfg.seed or 0))
@@ -163,7 +170,6 @@ class ComposableDepthStage4AEnv(ComposableV33C2Env):
         # InstinctRlEnv.step uses scheduled_camera_step when this clock is present.
         self._depth_capture_clock = CaptureClock(cfg.depth_update_period_s, phase)
         self._depth_history = self._depth_reset_ids = self._depth_preview = None
-        super().__init__(cfg, *args, **kwargs)
 
     def _validate_observations(self, schema):
         expected = (*STUDENT_SCHEMA[1:], ("depth_image", DEPTH_HISTORY * DEPTH_HEIGHT * DEPTH_WIDTH))
@@ -179,6 +185,9 @@ class ComposableDepthStage4AEnv(ComposableV33C2Env):
 
     def _reset_idx(self, env_ids):
         super()._reset_idx(env_ids)
+        self._reset_depth(env_ids)
+
+    def _reset_depth(self, env_ids):
         self._depth_reset_ids = env_ids
         self._depth_image_stamp = -1
         if getattr(self, "_depth_frames", None) is not None:

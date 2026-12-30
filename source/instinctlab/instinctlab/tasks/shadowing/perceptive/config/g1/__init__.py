@@ -6,14 +6,19 @@ from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
 # Playback needs only the original clean camera stream and the standalone visual actor.
-for version in ("Stage5A", "Stage5A1"):
+for version, method, train_entry in (
+    ("Stage4A", "DAgger", "composable_depth_stage4a_cfg:ComposableDepthStage4AEnv"),
+    ("Stage4A1", "DAgger", "composable_depth_stage4a1_cfg:ComposableDepthStage4A1Env"),
+    ("Stage5A", "PPO", "composable_depth_stage5a_cfg:ComposableDepthStage5AEnv"),
+    ("Stage5A1", "PPO", "composable_depth_stage5a_cfg:ComposableDepthStage5AEnv"),
+):
     module = f"composable_depth_{version.lower()}_cfg"
     for suffix, cfg_suffix, runner, entry in (
-        ("", "", "RunnerCfg", "composable_depth_stage5a_cfg:ComposableDepthStage5AEnv"),
+        ("", "", "RunnerCfg", train_entry),
         ("-Play", "_PLAY", "PlayRunnerCfg", "composable_depth_stage4a_cfg:ComposableDepthStage4AEnv"),
     ):
         gym.register(
-            id=f"Instinct-Composable-{version}-Depth-PPO-6612D-G1{suffix}-v0",
+            id=f"Instinct-Composable-{version}-Depth-{method}-6612D-G1{suffix}-v0",
             entry_point=f"{task_entry}.{entry}",
             disable_env_checker=True,
             kwargs={
@@ -21,17 +26,6 @@ for version in ("Stage5A", "Stage5A1"):
                 "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_{module}:{version}{runner}",
             },
         )
-
-for suffix, cfg_suffix, runner in (("", "", "Stage4ARunnerCfg"), ("-Play", "_PLAY", "Stage4APlayRunnerCfg")):
-    gym.register(
-        id=f"Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1{suffix}-v0",
-        entry_point=f"{task_entry}.composable_depth_stage4a_cfg:ComposableDepthStage4AEnv",
-        disable_env_checker=True,
-        kwargs={
-            "env_cfg_entry_point": f"{task_entry}.composable_depth_stage4a_cfg:ComposableDepthStage4AEnvCfg{cfg_suffix}",
-            "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_composable_depth_stage4a_cfg:{runner}",
-        },
-    )
 
 gym.register(
     id="Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0",

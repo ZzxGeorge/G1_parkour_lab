@@ -513,7 +513,7 @@ class OnPolicyRunner:
             raise ValueError("Choose a single checkpoint migration source.")
         migrating = any(sources)
         # Keep the full visual training snapshot off GPU until each module copies its own state.
-        load_cpu = migrating or hasattr(self.alg, "initialize_stage5a")
+        load_cpu = migrating or hasattr(self.alg, "initialize_stage5a") or hasattr(self.alg, "initialize_stage4a1")
         loaded_dict = torch.load(path, weights_only=True, map_location="cpu" if load_cpu else None)
         if finetune_from_v31:
             loaded_dict = self.alg.import_v31(loaded_dict, path)
@@ -561,7 +561,10 @@ class OnPolicyRunner:
         return loaded_dict["infos"]
 
     def initialize_from_student(self, path):
-        """Start PPO with the distilled actor/encoders and a fresh critic/optimizer."""
+        """Transfer a distilled actor and its encoders while keeping a fresh optimizer."""
+        if hasattr(self.alg, "initialize_stage4a1"):
+            self.cfg["init_checkpoint"] = self.alg.initialize_stage4a1(path)
+            return
         if hasattr(self.alg, "initialize_stage5a"):
             self.cfg["init_checkpoint"] = self.alg.initialize_stage5a(path, self.cfg["amp_source_checkpoint"])
             return

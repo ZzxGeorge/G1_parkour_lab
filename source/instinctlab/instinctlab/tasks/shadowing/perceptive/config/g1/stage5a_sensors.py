@@ -1,4 +1,4 @@
-"""Stage 5A camera and proprioception. All sampling and history are testable without Isaac Sim."""
+"""Shared visual DR. Stage 5A also needs a weak view of each capture for its frozen reference."""
 
 import math
 from copy import copy
@@ -48,7 +48,7 @@ def set_sensor_iteration(env, completed_iterations, cfg=None):
         setattr(dr, key, alpha * getattr(dr, key))
 
 
-def init_sensor_state(env, cfg):
+def init_sensor_state(env, cfg, *, with_reference=True):
     """Called before the scene is constructed, including on resume."""
     s = cfg.sensors
     if len(s.xyz_m) != 3 or len(s.rpy_deg) != 3 or any(
@@ -65,6 +65,7 @@ def init_sensor_state(env, cfg):
         generator = torch.Generator().manual_seed(int(cfg.seed or 0))
         phase = float(torch.rand((), generator=generator)) * cfg.depth_update_period_s
     env._depth_capture_clock = CaptureClock(cfg.depth_update_period_s, phase)
+    env._depth_has_reference = with_reference
     env._depth_history = env._reference_history = env._depth_delivery = None
     env._depth_stamp = env._depth_tick = env._depth_reset_ids = env._depth_preview = None
     env._proprio_noise = {}
@@ -73,14 +74,15 @@ def init_sensor_state(env, cfg):
     set_sensor_iteration(env, getattr(cfg, "stage5a_iteration", 0), cfg)
 
 
-def paired_depth(depth, cfg, dr):
-    """Remapped optical Z -> [N,2,H,W] (online, reference) plus exact invalid counts per capture."""
+def paired_depth(depth, cfg, dr, *, with_reference=True):
+    """Remapped optical Z -> [N,views,H,W]. DAgger uses only the online view."""
     near, far, std = cfg.depth_near_m, cfg.depth_far_m, cfg.depth_noise_std_m
     valid = torch.isfinite(depth) & (depth >= near) & (depth <= far)
     z = torch.where(valid, depth, far)
     gaussian = torch.randn_like(z)
     valid = valid & (torch.rand_like(z) >= cfg.depth_dropout_prob)
-    weak = (torch.where(valid, z + gaussian * std, far).clamp(near, far) - near) / (far - near)
+    if with_reference or not dr.enabled:
+        weak = (torch.where(valid, z + gaussian * std, far).clamp(near, far) - near) / (far - near)
     # The shared pixel mask and Gaussian are already drawn. Only the online standard
     # deviation and additional stereo failures differ, with no second noise pass.
     if dr.enabled:
@@ -89,8 +91,10 @@ def paired_depth(depth, cfg, dr):
         )
     else:
         strong, valid_online = weak, valid
-    invalid = torch.stack(((~valid_online).sum(), (~valid).sum()))
-    return torch.stack((strong, weak), dim=1), invalid
+    invalid = (~valid_online).sum()
+    if not with_reference:
+        return strong[:, None], invalid[None]
+    return torch.stack((strong, weak), dim=1), torch.stack((invalid, (~valid).sum()))
 
 
 def capture_depth_frame(env):
@@ -106,7 +110,8 @@ def capture_depth_frame(env):
         env._sensor_counts = torch.zeros(4, device=raw.device, dtype=torch.long)
     elif reset is not None:
         raw = raw[reset]
-    image, invalid = paired_depth(remap_depth(raw, env._depth_ray_grid), cfg, env._sensor_dr)
+    image, invalid = paired_depth(remap_depth(raw, env._depth_ray_grid), cfg, env._sensor_dr,
+                                  with_reference=env._depth_has_reference)
     if first:
         camera = cfg.depth_camera
         env._depth_delivery = DepthDelivery(image, clock.now, cfg.depth_update_period_s,
@@ -115,7 +120,7 @@ def capture_depth_frame(env):
         env._depth_delivery.reset(reset, image, clock.now)
     else:
         env._depth_delivery.push(env._depth_delivery.ids, image, clock.now)
-    env._sensor_counts[:2] += invalid
+    env._sensor_counts[:len(invalid)] += invalid
     env._sensor_counts[2] += image[:, 0].numel()
     env._depth_stamp = clock.frames
 
@@ -126,26 +131,29 @@ def tapped_depth(env, reference=False):
     if tick != env._depth_tick or reset is not None:
         capture_depth_frame(env)
         delivery = env._depth_delivery
-        online, weak = delivery.read(env._depth_capture_clock.now).unbind(1)
+        images = delivery.read(env._depth_capture_clock.now).unbind(1)
         stamp = delivery.timestamp
         if env._depth_history is None:
-            env._depth_history = TappedDepthHistory(online, stamp, env.cfg.depth_taps)
-            env._reference_history = TappedDepthHistory(weak, stamp, env.cfg.depth_taps)
+            env._depth_history = TappedDepthHistory(images[0], stamp, env.cfg.depth_taps)
+            if env._depth_has_reference:
+                env._reference_history = TappedDepthHistory(images[1], stamp, env.cfg.depth_taps)
         else:
-            for history, image in ((env._depth_history, online), (env._reference_history, weak)):
+            for history, image in zip((env._depth_history, env._reference_history), images):
                 if tick != env._depth_tick:
                     history.append(image, stamp)
                 if reset is not None:
                     history.reset(reset, image[reset], stamp[reset])
         env._depth_tick, env._depth_reset_ids = tick, None
-        a, b = env._depth_history.read()[1], env._reference_history.read()[1]
-        env._sensor_counts[3] += (a != b).sum()
+        if env._depth_has_reference:
+            a, b = env._depth_history.read()[1], env._reference_history.read()[1]
+            env._sensor_counts[3] += (a != b).sum()
     return (env._reference_history if reference else env._depth_history).read()[0]
 
 
 def noisy_proprio(env, name):
     """Sample one additive error for the new term, before Isaac's native five-step history."""
-    clean = getattr(env.cfg.observations.reference, name)
+    groups = env.cfg.observations
+    clean = getattr(groups.reference if env._depth_has_reference else groups.teacher, name)
     value = clean.func(env, **clean.params)
     tick = env.common_step_counter
     previous_tick, noise = env._proprio_noise.get(name, (None, None))
@@ -160,12 +168,14 @@ def sensor_metrics(env):
     """Count pre-delivery invalid pixels (all on an OOD frame) and delivered tap mismatches."""
     actor, reference, total, mismatch = env._sensor_counts.clone().unbind()
     env._sensor_counts.zero_()
-    return {
+    metrics = {
         "Depth/alpha": env._sensor_alpha,
-        "Depth/timestamp_mismatches": mismatch,
         "Depth/actor_invalid_fraction": actor / total.clamp_min(1),
-        "Depth/reference_invalid_fraction": reference / total.clamp_min(1),
     }
+    if env._depth_has_reference:
+        metrics["Depth/timestamp_mismatches"] = mismatch
+        metrics["Depth/reference_invalid_fraction"] = reference / total.clamp_min(1)
+    return metrics
 
 
 def reset_sensors(env, env_ids):
@@ -183,7 +193,7 @@ def reset_sensors(env, env_ids):
     if env._mount is not None and env.common_step_counter > 0 and not env._mount_reset_checked:
         _verify_mount(env)
         env._mount_reset_checked = True
-        print("[Stage5A] Camera-to-torso poses unchanged after episode reset.")
+        print("[Depth] Camera-to-torso poses unchanged after episode reset.")
 
 
 def _verify_mount(env):
@@ -219,6 +229,6 @@ def install_camera(env):
     env._mount = pos + delta, torch.nn.functional.normalize(dq, dim=-1)
     view.set_local_poses(*env._mount)
     _verify_mount(env)
-    print(f"[Stage5A] Verified {view.count} torso-local camera poses. "
+    print(f"[Depth] Verified {view.count} torso-local camera poses. "
           f"XYZ spread (mm)={(1000 * delta.std(0, unbiased=False)).tolist()}, "
           f"RPY spread (deg)={rpy.rad2deg().std(0, unbiased=False).tolist()}")

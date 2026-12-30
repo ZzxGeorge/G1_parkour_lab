@@ -15,6 +15,7 @@ from instinct_rl.modules.normalizer import EmpiricalNormalization, EmpiricalNorm
 from .height_stage2 import STUDENT_DIM, STUDENT_SCHEMA
 
 EXPERIMENT = "g1_composable_stage4a_depth_dagger_6612d"
+EXPERIMENT_4A1 = "g1_composable_stage4a1_depth_dagger_6612d"
 DEFAULT_TEACHER = ("logs/instinct_rl/g1_composable_stage3_v33c2_ppo_995d/"
                    "20261229_192738_Stage3V33C2_995D_finetune/model_3000.pt")
 DEPTH_SHAPE = (4, 32, 48)
