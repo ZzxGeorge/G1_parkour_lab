@@ -16,7 +16,7 @@ import torch
 
 from scripts.tests.test_stage5a_ppo import DEPTH_DIM, OnPolicyRunner, run, source_weights
 from scripts.tests.test_stage5a_sensors import G1
-from scripts.sim2sim import play_stage5a1
+from scripts.sim2sim import play_stage5a1, play_stage5a2
 from instinct_rl.composable_parkour.stage5a_checkpoint import EXPERIMENT, EXPERIMENT_5A1, ROOT
 
 
@@ -40,6 +40,15 @@ class Stage5A1Entry(unittest.TestCase):
             play_stage5a1.main()
         self.assertEqual(player.call_args.kwargs["experiment"], EXPERIMENT_5A1)
         self.assertNotEqual(EXPERIMENT, EXPERIMENT_5A1)
+
+    def test_stage5a2_uses_separate_menu_and_shared_policy_loader(self):
+        from scripts.sim2sim import play_depth_6612
+
+        with patch.object(play_depth_6612, "run_player") as player:
+            play_stage5a2.main()
+        kwargs = player.call_args.kwargs
+        self.assertEqual(kwargs["experiments"], ("g1_composable_stage5a2_depth_ppo_6612d",))
+        self.assertIs(kwargs["policy_loader"], play_depth_6612.load_policy)
 
     def test_play_export_and_sim2sim_use_online_actor(self):
         with contextlib.ExitStack() as stack:
