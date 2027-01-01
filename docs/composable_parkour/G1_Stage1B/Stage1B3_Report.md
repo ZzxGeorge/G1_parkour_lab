@@ -85,7 +85,7 @@ bash train.sh --task "$TASK" --headless --num_envs 4096 --max_iterations 1000 \
   --logger wandb --log_project_name G1_Stage1B3
 ```
 
-使用可显示 GUI 的终端逐组回放，关闭当前窗口进入下一组。批量评测默认开启有界复位扰动，`--no-perturb` 可关闭，`--height` 可指定绝对台高。JSON 位于 `logs/composable_parkour/step35_eval/`。
+使用可显示 GUI 的终端逐组回放，关闭当前窗口进入下一组。批量评测默认开启有界复位扰动，`--no-perturb` 可关闭。用 `--platform-height 0.38` 指定绝对台高，兼容旧别名 `--height`。两者都写入 `platform_height`，避免与 Isaac Sim 窗口高度冲突。JSON 位于 `logs/composable_parkour/step35_eval/`。
 
 ```bash
 EVAL=scripts/composable_parkour/evaluate_step35.py

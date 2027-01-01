@@ -60,6 +60,22 @@ class Step35EvaluationTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "RSI"):
             ev.record({"is_full": torch.tensor([False])}, 0, 1)
 
+    def test_platform_height_does_not_override_simulation_app_resolution(self):
+        def add_launcher_args(parser):
+            # AppLauncher inspects the script's namespace before registering its own options.
+            self.assertNotIn("height", vars(parser.parse_known_args([])[0]))
+            parser.add_argument("--headless", action="store_true")
+
+        launcher = SimpleNamespace(add_app_launcher_args=add_launcher_args)
+        with tempfile.TemporaryDirectory() as tmp:
+            ckpt = Path(tmp) / "model_2000.pt"
+            ckpt.touch()
+            cmd = ["--checkpoint", str(ckpt), "--play", "up_original", "--terrain", "square", "--alpha", "1.0"]
+            for flags, expected in (([], None), (["--platform-height", "0.38"], .38), (["--height", "0.38"], .38)):
+                args = ev.parse_args(launcher, cmd + flags)
+                self.assertNotIn("height", vars(args))
+                self.assertEqual(args.platform_height, expected)
+
     def test_speed_sweep_and_play_cli(self):
         buf = SimpleNamespace(up_alpha=(.85, 1.), down_alpha=(.90, 1.))
         launcher = SimpleNamespace(add_app_launcher_args=lambda p: p.add_argument("--headless", action="store_true"))

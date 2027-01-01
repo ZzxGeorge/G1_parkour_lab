@@ -28,7 +28,9 @@ def parse_args(launcher, argv=None):
                         help="Fixed 3x3, fixed 0.75x0.8 or a frozen curriculum level")
     height = parser.add_mutually_exclusive_group()
     height.add_argument("--height-delta", type=float, help="Fixed height change from the PHP box in metres")
-    height.add_argument("--height", type=float, help="Fixed absolute top height above the ground in metres")
+    # AppLauncher validates "height" as an integer render resolution even when the flag is omitted.
+    height.add_argument("--platform-height", "--height", dest="platform_height", type=float,
+                        help="Fixed absolute top height above the ground in metres")
     parser.add_argument("--alpha", default="random",
                         help="Fixed speed multiplier, min, random or sweep (1.0, per-direction min, random)")
     parser.add_argument("--perturb", action=argparse.BooleanOptionalAction,
@@ -229,12 +231,12 @@ def run(args, app):
     import instinctlab.tasks  # noqa: F401
     from instinct_rl.composable_parkour.step35_ik import raw_path
 
-    if args.height is not None:
+    if args.platform_height is not None:
         with np.load(raw_path("up")) as source:
             h0 = float(source["obstacle_pos"][2]) + float(source["obstacle_size"][2]) * .5
-        delta = args.height - h0
+        delta = args.platform_height - h0
         if not abs(delta) <= .040001:
-            raise ValueError(f"--height must be within 0.04 m of {h0:.6f} m")
+            raise ValueError(f"--platform-height must be within 0.04 m of {h0:.6f} m")
         args.height_delta = 0. if abs(delta) < 1.e-6 else min(.04, max(-.04, delta))
     results = []
     timeline = omni.timeline.get_timeline_interface()
