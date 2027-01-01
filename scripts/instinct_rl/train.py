@@ -33,6 +33,10 @@ parser.add_argument("--max_iterations", type=int, default=None, help="RL Policy 
 parser.add_argument("--stage2_loco_checkpoint", help="Override the 995D student's Fusion teacher.")
 parser.add_argument("--stage2_climb58_checkpoint", help="Override the 995D student's Mirror teacher.")
 parser.add_argument("--stage2_check", action="store_true", help="Probe the 995D student and teachers before training.")
+for teacher in ("c2", "step35", "fusion"):
+    parser.add_argument(f"--stage2m1_{teacher}_checkpoint", help=f"Stage 2M.1 frozen {teacher} checkpoint.")
+parser.add_argument("--stage2m1_ik_path", help="Stage 2M.1 Climb58 UP IK bank.")
+parser.add_argument("--stage2m1_step35_level", type=int, choices=(0, 1, 2), help="Override saved Step35 level.")
 parser.add_argument("--adaptive_rsi_enabled", type=str.lower, choices=("true", "false"),
                     help="Enable or disable adaptive skill resets for 995D DAgger, including on resume.")
 parser.add_argument("--fusion_height_scan_mode", choices=("support_plane", "real"),
@@ -83,6 +87,13 @@ v321_task = "Instinct-Composable-Stage3-V321-PPO-995D-G1-v0"
 v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
 v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
+stage2m1_task = "Instinct-Composable-Stage2M1-Height-DAgger-995D-G1-v0"
+if args_cli.task != stage2m1_task and any(
+    key.startswith("stage2m1_") and val is not None for key, val in vars(args_cli).items()
+):
+    parser.error("--stage2m1_* options require the Stage 2M.1 training task.")
+if args_cli.task == stage2m1_task and args_cli.init_checkpoint:
+    parser.error("Use --stage2m1_c2_checkpoint for a new student or --resume for the same version.")
 stage4a_task = "Instinct-Composable-Stage4A-Depth-DAgger-6612D-G1-v0"
 stage4a1_task = "Instinct-Composable-Stage4A1-Depth-DAgger-6612D-G1-v0"
 stage5a_tasks = ("Instinct-Composable-Stage5A-Depth-PPO-6612D-G1-v0",
@@ -272,7 +283,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
-        if (joint_task or args_cli.task in (stage4a_task, stage4a1_task, *stage5a_tasks)) and os.path.isfile(
+        if (joint_task or args_cli.task in (stage2m1_task, stage4a_task, stage4a1_task, *stage5a_tasks)) and os.path.isfile(
                 os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
             resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         elif os.path.isabs(agent_cfg.load_run):
@@ -281,7 +292,11 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    if args_cli.task in stage5a_tasks:
+    if args_cli.task == stage2m1_task:
+        from instinct_rl.composable_parkour.stage2m1_config import configure_stage2m1
+
+        configure_stage2m1(env_cfg, agent_cfg, args_cli, resume_path if agent_cfg.resume else None)
+    elif args_cli.task in stage5a_tasks:
         from instinct_rl.composable_parkour.stage5a_checkpoint import configure_stage5a
 
         configure_stage5a(env_cfg, agent_cfg, amp_source=args_cli.amp_source_checkpoint,

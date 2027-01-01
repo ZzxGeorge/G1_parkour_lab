@@ -461,6 +461,10 @@ class HeterogeneousMultiExpertDagger(PPO):
             labels[selected] = teacher.act(teacher_obs[selected])
         return labels, route, valid
 
+    def _rollin_eligible(self, route, valid):
+        """An expert can supervise a state without taking over control."""
+        return valid
+
     def act_with_obs_pack(self, obs, critic_obs, obs_pack):
         if obs_pack is None:
             raise KeyError(
@@ -489,13 +493,14 @@ class HeterogeneousMultiExpertDagger(PPO):
                 raise ValueError("Teacher loss weights must be finite, one per environment.")
             if not (loss_weight > 0).all():
                 raise ValueError("Teacher loss weights must be positive.")
+        eligible = self._rollin_eligible(route, valid)
         rollin_prob = self._teacher_rollin_prob()
         if rollin_prob == 0.0:
             rollin = torch.zeros_like(valid)
         elif rollin_prob == 1.0:
-            rollin = valid
+            rollin = eligible
         else:
-            rollin = (torch.rand(obs.shape[0], device=self.device) < rollin_prob) & valid
+            rollin = (torch.rand(obs.shape[0], device=self.device) < rollin_prob) & eligible
         executed = torch.where(rollin.unsqueeze(-1), labels, student_action)
         self.transition.actions = executed.detach()
         # Keep the actual draw for rollout diagnostics, even when the two actions coincide.

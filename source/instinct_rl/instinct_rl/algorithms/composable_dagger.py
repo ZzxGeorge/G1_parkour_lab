@@ -38,10 +38,52 @@ def grouped_mse(prediction, labels, valid, group, weights):
     return (active * sums / counts.clamp_min(1)).sum() / active.sum().clamp_min(1e-8)
 
 
-class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
-    """Reuse native teacher normalization, label collection and deterministic roll-in."""
+class GroupedHeightDagger(HeterogeneousMultiExpertDagger):
+    """Share rollout shuffling, masked group means and Adam updates across height students."""
 
     save_completed_iterations = True
+
+    def _batches(self):
+        # Shuffle a common linear index for the four supervised fields only. tensor_split
+        # retains the last rows when a short smoke rollout is not evenly divisible.
+        rows = _Batch(self.storage.observations.flatten(0, 1), self.storage.action_labels.flatten(0, 1),
+                      self.storage.teacher_valid_mask.flatten().bool(), self.sample_groups.flatten())
+        for _ in range(self.num_learning_epochs):
+            indices = torch.randperm(rows.obs.shape[0], device=self.device)
+            for ids in indices.tensor_split(self.num_mini_batches):
+                if ids.numel():
+                    yield _Batch(*(field[ids] for field in rows))
+
+    def compute_losses(self, minibatch):
+        prediction = self.actor_critic.act_inference(minibatch.obs)
+        loss = grouped_mse(prediction, minibatch.action_labels, minibatch.teacher_valid_mask,
+                           minibatch.sample_group, self.group_weights)
+        return {"distillation_loss": loss}, {}, {}
+
+    def update(self, current_learning_iteration):
+        stats = self._rollout_stats()
+        total = self.group_weights.new_zeros(())
+        gradients = defaultdict(float)
+        updates = 0
+        for batch in self._batches():
+            # A zero gradient would still move parameters via Adam's accumulated momentum.
+            if not batch.teacher_valid_mask.any():
+                continue
+            losses, _, _ = self.compute_losses(batch)
+            loss = losses["distillation_loss"]
+            self.gradient_step(loss, gradients)
+            total += loss.detach()
+            updates += 1
+        self.storage.clear()
+        self.current_learning_iteration = current_learning_iteration + 1
+        mean = total / max(updates, 1)
+        stats["Distill/optimizer_steps"] = total.new_tensor(updates)
+        stats["grad_norm"] = gradients["grad_norm"] / updates if updates else total
+        return {"distillation_loss": mean, "total_loss": mean}, stats
+
+
+class ComposableHeightDagger(GroupedHeightDagger):
+    """Reuse native teacher normalization, label collection and deterministic roll-in."""
 
     def __init__(self, actor_critic, *, student_obs_dim=STUDENT_DIM, student_obs_schema=STUDENT_SCHEMA,
                  rollout_mode="teacher_rollin", teacher_rollin_decay_iterations=2000, **kwargs):
@@ -109,23 +151,6 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         self.counts.index_add_(0, ids, values)
         super().process_env_step(rewards, dones, infos, next_obs, next_critic_obs)
 
-    def _batches(self):
-        # Shuffle a common linear index for the four supervised fields only. tensor_split
-        # retains the last rows when a short smoke rollout is not evenly divisible.
-        rows = _Batch(self.storage.observations.flatten(0, 1), self.storage.action_labels.flatten(0, 1),
-                      self.storage.teacher_valid_mask.flatten().bool(), self.sample_groups.flatten())
-        for _ in range(self.num_learning_epochs):
-            indices = torch.randperm(rows.obs.shape[0], device=self.device)
-            for ids in indices.tensor_split(self.num_mini_batches):
-                if ids.numel():
-                    yield _Batch(*(field[ids] for field in rows))
-
-    def compute_losses(self, minibatch):
-        prediction = self.actor_critic.act_inference(minibatch.obs)
-        loss = grouped_mse(prediction, minibatch.action_labels, minibatch.teacher_valid_mask,
-                           minibatch.sample_group, self.group_weights)
-        return {"distillation_loss": loss}, {}, {}
-
     def _rollout_stats(self):
         # Distill tags always describe training trajectories, including teacher interventions.
         # The independent student evaluator reports physical performance without interventions.
@@ -164,29 +189,12 @@ class ComposableHeightDagger(HeterogeneousMultiExpertDagger):
         return stats
 
     def update(self, current_learning_iteration):
-        stats = self._rollout_stats()
-        total = self.counts.new_zeros(())
-        gradients = defaultdict(float)
-        updates = 0
-        for batch in self._batches():
-            # A zero gradient would still move parameters via Adam's accumulated momentum.
-            if not batch.teacher_valid_mask.any():
-                continue
-            losses, _, _ = self.compute_losses(batch)
-            loss = losses["distillation_loss"]
-            self.gradient_step(loss, gradients)
-            total += loss.detach()
-            updates += 1
-        self.storage.clear()
-        self.current_learning_iteration = current_learning_iteration + 1
+        losses, stats = super().update(current_learning_iteration)
         if self.sampler is not None:
             self.sampler.finish_rollout(self.current_learning_iteration)
             stats.update(self.sampler.metrics())
-            stats["Distill/adaptive_rsi_target"] = total.new_tensor(self.sampler.target_ratio)
-        mean = total / max(updates, 1)
-        stats["Distill/optimizer_steps"] = total.new_tensor(updates)
-        stats["grad_norm"] = gradients["grad_norm"] / updates if updates else total
-        return {"distillation_loss": mean, "total_loss": mean}, stats
+            stats["Distill/adaptive_rsi_target"] = self.counts.new_tensor(self.sampler.target_ratio)
+        return losses, stats
 
     def adaptive_rsi_bins(self):
         return None if self.sampler is None else self.sampler.diagnostics()

@@ -5,6 +5,17 @@ import gymnasium as gym
 from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
+for suffix, cfg_suffix, runner in (("", "", "Stage2M1RunnerCfg"), ("-Play", "_PLAY", "Stage2M1PlayRunnerCfg")):
+    gym.register(
+        id=f"Instinct-Composable-Stage2M1-Height-DAgger-995D-G1{suffix}-v0",
+        entry_point=f"{task_entry}.composable_stage2m1_cfg:ComposableStage2M1Env",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{task_entry}.composable_stage2m1_cfg:ComposableStage2M1EnvCfg{cfg_suffix}",
+            "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_stage2m1_cfg:{runner}",
+        },
+    )
+
 # Playback needs only the original clean camera stream and the standalone visual actor.
 for version, method, train_entry in (
     ("Stage4A", "DAgger", "composable_depth_stage4a_cfg:ComposableDepthStage4AEnv"),
