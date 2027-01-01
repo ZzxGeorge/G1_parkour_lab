@@ -44,7 +44,7 @@ def add_instinct_rl_args(parser: argparse.ArgumentParser):
     )
     arg_group.add_argument("--run_name", type=str, default=None, help="Run name suffix to the log directory.")
     arg_group.add_argument("--coordinate_frame", choices=("global", "object", "edge"),
-                           help="Climb58 Mirror pelvis frame. Defaults to the config or the loaded checkpoint.")
+                           help="Mirror teacher pelvis frame. Defaults to the config or the loaded checkpoint.")
     arg_group.add_argument(
         "--loco_env_fraction", type=_env_fraction, default=None,
         help="Masked-Transition tasks: Loco environment fraction in (0, 1); the rest are Transition. "
@@ -66,21 +66,28 @@ def add_instinct_rl_args(parser: argparse.ArgumentParser):
 
 
 def configure_mirror_frame(env_cfg, args_cli, checkpoint=None):
-    """Choose the Stage 1B.2 frame before naming the run and constructing the environment."""
-    if args_cli.task not in ("Instinct-Composable-Climb58-Mirror-G1-v0", "Instinct-Composable-Climb58-Mirror-G1-Play-v0"):
+    """Resolve mirror teacher settings before naming the run and constructing the scene."""
+    step35 = args_cli.task in ("Instinct-Composable-Step35-Mirror-G1-v0", "Instinct-Composable-Step35-Mirror-G1-Play-v0")
+    if not step35 and args_cli.task not in ("Instinct-Composable-Climb58-Mirror-G1-v0", "Instinct-Composable-Climb58-Mirror-G1-Play-v0"):
         if args_cli.coordinate_frame is not None:
-            raise ValueError("--coordinate_frame requires a Climb58 Mirror task.")
+            raise ValueError("--coordinate_frame requires a Climb58 or Step35 Mirror task.")
         return
 
     import torch
     from instinct_rl.composable_parkour.mirror_frames import configure_frame
 
-    # Map tensors lazily. Only the frame metadata is needed before the runner loads weights.
+    # Map tensors lazily. Only metadata is needed before the runner loads weights.
     state = torch.load(checkpoint, map_location="cpu", weights_only=True, mmap=True) if checkpoint else None
-    frame = configure_frame(env_cfg, args_cli.coordinate_frame, state)
+    if step35:
+        from instinct_rl.composable_parkour.step35_motion import configure_step35
+        frame = configure_step35(env_cfg, state, args_cli.coordinate_frame, evaluation="-Play-" in args_cli.task)
+        name = "Step35Mirror"
+    else:
+        frame = configure_frame(env_cfg, args_cli.coordinate_frame, state)
+        name = "Climb58Mirror"
     if not isinstance(env_cfg, dict):
-        env_cfg.run_name = f"Climb58Mirror_{frame}"
-    print(f"[Climb58Mirror] coordinate_frame={frame}")
+        env_cfg.run_name = f"{name}_{frame}"
+    print(f"[{name}] coordinate_frame={frame}")
 
 
 def update_env_cfg(env_cfg, args_cli: argparse.Namespace):

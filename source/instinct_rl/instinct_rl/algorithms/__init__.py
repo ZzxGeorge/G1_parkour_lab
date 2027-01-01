@@ -36,6 +36,7 @@ from .composable_depth_stage4a1_dagger import ComposableDepthStage4A1Dagger
 from .lipschitz import LipschitzPPO
 from .ppo import PPO
 from .mirror_teacher import MirrorTeacherPPO
+from .step35_teacher import Step35TeacherPPO
 from .critic_warmup_ppo import CriticWarmupPPO
 from .action_keep_ppo import ActionKeepPPO
 from .composable_transition_ppo import ComposableTransitionPPO
@@ -68,6 +69,7 @@ class WasabiEstimatorPPO(WasabiAlgoMixin, EstimatorPPO):
 __all__ = [
     "PPO",
     "MirrorTeacherPPO",
+    "Step35TeacherPPO",
     "CriticWarmupPPO",
     "ActionKeepPPO",
     "ComposableTransitionPPO",

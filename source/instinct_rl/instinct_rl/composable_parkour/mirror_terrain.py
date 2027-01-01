@@ -66,7 +66,8 @@ class TerrainCourse:
             return
         self.last_rates.copy_(self.window[:, 1] / self.window[:, 0])
         self.last_strict_rates.copy_(self.window[:, 2] / self.window[:, 0])
-        if self.level < len(STAGES) - 1 and self.last_rates.amin().item() >= self.cfg.promotion_rates[self.level]:
+        # Compare in tensor precision: float32(520/800).item() is just below Python's 0.65.
+        if self.level < len(STAGES) - 1 and self.last_rates.amin() >= self.cfg.promotion_rates[self.level]:
             self.level += 1
         self.window.zero_()
 
@@ -91,13 +92,17 @@ class TerrainCourse:
 class TerrainBatch:
     """One GPU row per environment. Only reset rows change their geometry."""
 
+    course_type = TerrainCourse
+
     def __init__(self, cfg, group, cache):
         self.cfg = cfg.settings
         self.mode = cfg.terrain
-        self.thickness = getattr(cfg, "platform_thickness", box_geometry()[1])
+        self.thickness = getattr(cfg, "platform_thickness", None)
+        if self.thickness is None:
+            self.thickness = box_geometry()[1]
         self.fixed_dh = cfg.height_delta
         self.group, self.cache = group, cache
-        self.course = TerrainCourse(self.cfg, group.device, self.mode)
+        self.course = self.course_type(self.cfg, group.device, self.mode)
         self.sizes = torch.tensor(self.cfg.sizes, device=group.device)
         self.slots = torch.arange(len(self.sizes), device=group.device)
         self.side_exit = (group >= 2) & (cfg.exit_side != "straight")
@@ -140,6 +145,10 @@ class TerrainBatch:
         self.height_bin[ids] = height_bin(self.delta_h[ids])
         self.place(ids)
 
+    def _platform_center(self, ids, length, rot):
+        entry = self.cache.edge_origin[0]
+        return entry + .5 * length[:, None] * (self.cache.edge_basis[0, :, 0] @ rot)
+
     def place(self, ids):
         """Rotate about the approach edge, then bind the segment to the actual selected edge."""
         cache = self.cache
@@ -159,8 +168,7 @@ class TerrainBatch:
             [w, zero, zero, z, zero, w, z, zero, zero, -z, w, zero, -z, zero, zero, w], 1
         ).view(-1, 4, 4)
 
-        entry = cache.edge_origin[0]
-        center = entry + .5 * length[:, None] * (cache.edge_basis[0, :, 0] @ rot)
+        center = self._platform_center(ids, length, rot)
         center[:, 2] += self.delta_h[ids]
         self.top[ids] = center[:, 2]
         # The physical cuboid has its own X/Y axes, independent of the exit

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import struct
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 
@@ -77,7 +78,7 @@ def _quat_rotate(q: np.ndarray, v: np.ndarray) -> np.ndarray:
     return v + 2 * (q[..., :1] * cross + np.cross(xyz, cross))
 
 
-def _save(path: Path, fps: float, names: np.ndarray, joints: np.ndarray,
+def _save(path: Path | BinaryIO, fps: float, names: np.ndarray, joints: np.ndarray,
           root_pos: np.ndarray, root_quat: np.ndarray, box: dict, **metadata) -> None:
     assert joints.ndim == 2 and joints.shape[1] == 29
     assert root_pos.shape == (len(joints), 3) and root_quat.shape == (len(joints), 4)
@@ -98,9 +99,9 @@ def _save(path: Path, fps: float, names: np.ndarray, joints: np.ndarray,
     print(f"{path.name}: {len(joints)} frames at {fps:g} Hz")
 
 
-def convert_climb() -> None:
-    folder = MOTIONS / "climb_58"
-    with (folder / "database_g1_climb_58.bin").open("rb") as handle:
+def read_g1_database(path: Path, *, include_contacts=False):
+    """Decode a PHP G1 BIN once, preserving global frame order and half-open clip ranges."""
+    with path.open("rb") as handle:
         positions = _read_array(handle, "<f4", 3)
         _read_array(handle, "<f4", 3)  # local linear velocity
         rotations = _read_array(handle, "<f4", 4)
@@ -108,15 +109,15 @@ def convert_climb() -> None:
         parents = _read_array(handle, "<i4")
         starts = _read_array(handle, "<i4")
         stops = _read_array(handle, "<i4")
-        _read_array(handle, "u1", 1)  # foot contacts
+        contacts = _read_array(handle, "u1", 1)  # foot contacts
         if handle.read(1):
-            raise ValueError("Unexpected trailing bytes in climb database")
-    if positions.shape != (2662, 31, 3) or rotations.shape != (2662, 31, 4):
-        raise ValueError(f"Unexpected climb skeleton: {positions.shape}, {rotations.shape}")
-    if not np.array_equal(starts, [0, 726, 1452, 1815, 2178, 2420]) or not np.array_equal(
-        stops, [726, 1452, 1815, 2178, 2420, 2662]
-    ):
-        raise ValueError("Unexpected clip boundaries")
+            raise ValueError(f"Unexpected trailing bytes in {path.name}")
+    frames = len(positions)
+    if positions.shape != (frames, 31, 3) or rotations.shape != (frames, 31, 4):
+        raise ValueError(f"Unexpected G1 skeleton: {positions.shape}, {rotations.shape}")
+    if (not len(starts) or starts.shape != stops.shape or np.any(starts < 0) or np.any(starts >= stops)
+            or np.any(stops > frames) or np.any(starts[1:] < stops[:-1])):
+        raise ValueError(f"Invalid clip boundaries in {path.name}")
     if len(parents) != 31 or parents[0] != -1 or parents[1] != 0:
         raise ValueError("Unexpected simulation-root/pelvis hierarchy")
 
@@ -134,6 +135,17 @@ def convert_climb() -> None:
         raise ValueError("Database joint rotations do not match the G1 revolute axes")
     angles = 2 * np.arctan2(parallel, local[..., 0])
     angles = (angles + np.pi) % (2 * np.pi) - np.pi
+    values = starts, stops, angles, pelvis_pos, pelvis_quat
+    return (*values, contacts.astype(bool)) if include_contacts else values
+
+
+def convert_climb() -> None:
+    folder = MOTIONS / "climb_58"
+    starts, stops, angles, pelvis_pos, pelvis_quat = read_g1_database(folder / "database_g1_climb_58.bin")
+    if len(angles) != 2662 or not np.array_equal(starts, [0, 726, 1452, 1815, 2178, 2420]) or not np.array_equal(
+        stops, [726, 1452, 1815, 2178, 2420, 2662]
+    ):
+        raise ValueError("Unexpected Climb58 clip boundaries")
 
     for clip, (start, stop) in enumerate(zip(starts, stops)):
         mirror = clip % 2 == 1

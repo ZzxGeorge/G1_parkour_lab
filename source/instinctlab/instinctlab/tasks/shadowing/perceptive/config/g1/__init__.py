@@ -241,6 +241,20 @@ for task_id, config_file, env_class, runner_file, runner_class in (
         "G1PerceptiveVaultPPORunnerCfg",
     ),
     (
+        "Instinct-Composable-Step35-Mirror-G1-v0",
+        "step35_teacher_cfg",
+        "Step35TeacherEnvCfg",
+        "instinct_rl_step35_cfg",
+        "Step35TeacherRunnerCfg",
+    ),
+    (
+        "Instinct-Composable-Step35-Mirror-G1-Play-v0",
+        "step35_teacher_cfg",
+        "Step35TeacherPlayEnvCfg",
+        "instinct_rl_step35_cfg",
+        "Step35TeacherRunnerCfg",
+    ),
+    (
         "Instinct-Composable-Climb58-Mirror-G1-v0",
         "mirror_teacher_cfg",
         "MirrorTeacherEnvCfg",

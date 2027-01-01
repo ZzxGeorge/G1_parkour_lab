@@ -200,8 +200,7 @@ class MirrorTeacherEnvCfg(G1ParkourClimb58EnvCfg):
         )
         ref = self.scene.motion_reference
         ref.class_type = CurrentReference
-        ref.motion_buffers = {"mirror": MirrorBufferCfg(terrain="curriculum")}
-        _configure_platforms(self.scene, ref.motion_buffers["mirror"].settings)
+        self._configure_mirror_platforms(ref)
         self.rewards.rewards.link_rot_imitation_gauss.func = relaxed_rotation
         self.rewards.rewards.link_ang_vel_imitation_gauss.func = relaxed_angular_velocity
         ref.mp_split_method = "None"
@@ -214,6 +213,10 @@ class MirrorTeacherEnvCfg(G1ParkourClimb58EnvCfg):
         for group in (self.observations.policy, self.observations.critic):
             group.global_pelvis_pos.func = pelvis_position
             group.global_pelvis_vel.func = pelvis_velocity
+
+    def _configure_mirror_platforms(self, ref):
+        ref.motion_buffers = {"mirror": MirrorBufferCfg(terrain="curriculum")}
+        _configure_platforms(self.scene, ref.motion_buffers["mirror"].settings)
 
 
 @configclass
