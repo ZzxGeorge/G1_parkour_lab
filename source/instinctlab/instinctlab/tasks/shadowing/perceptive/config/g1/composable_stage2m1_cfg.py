@@ -31,13 +31,16 @@ from .step35_buffer import Step35BufferCfg
 class Stage2M1Buffer(V33C2Buffer):
     step35 = None
 
+    def _make_plan(self, ids):
+        from instinct_rl.composable_parkour.stage2m1_eval import EvaluationPlan
+
+        return EvaluationPlan(self.cfg.eval_cases, len(ids), self.cfg.eval_seed, ids.device)
+
     def _reference_groups(self, ids):
         super()._reference_groups(ids)  # C.2 Full indices for REF initialization
         self.plan = None
         if self.cfg.eval_cases:
-            from instinct_rl.composable_parkour.stage2m1_eval import EvaluationPlan
-
-            self.plan = EvaluationPlan(self.cfg.eval_cases, len(ids), self.cfg.eval_seed, ids.device)
+            self.plan = self._make_plan(ids)
             self.task_group = self.plan.task_group
         else:
             self.task_group = partition(ids, self.cfg.task_fractions)

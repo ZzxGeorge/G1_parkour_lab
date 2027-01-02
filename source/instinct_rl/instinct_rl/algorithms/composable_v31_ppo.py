@@ -36,7 +36,6 @@ class ComposableV31PPO(ComposableV3PPO):
 
     def init_storage(self, *args, **kwargs):
         super().init_storage(*args, **kwargs)
-        self.groups = self.stage.group.to(self.device)
         self.bc_info = self.storage.actions.new_empty((*self.core_source.shape, 4))
         if self.replay_enabled:
             self._make_replay()

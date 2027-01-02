@@ -36,6 +36,7 @@ parser.add_argument("--stage2_check", action="store_true", help="Probe the 995D 
 for teacher in ("c2", "step35", "fusion"):
     parser.add_argument(f"--stage2m1_{teacher}_checkpoint", help=f"Stage 2M.1 frozen {teacher} checkpoint.")
 parser.add_argument("--stage2m1_ik_path", help="Stage 2M.1 Climb58 UP IK bank.")
+parser.add_argument("--stage3m1_c2_checkpoint", help="Stage 3M.1 auxiliary C.2 checkpoint on first initialization.")
 parser.add_argument("--stage2m1_step35_level", type=int, choices=(0, 1, 2), help="Override saved Step35 level.")
 parser.add_argument("--adaptive_rsi_enabled", type=str.lower, choices=("true", "false"),
                     help="Enable or disable adaptive skill resets for 995D DAgger, including on resume.")
@@ -88,6 +89,11 @@ v33a1_task = "Instinct-Composable-Stage3-V33A1-PPO-995D-G1-v0"
 v33b_task = "Instinct-Composable-Stage3-V33B-PPO-995D-G1-v0"
 v33c2_task = "Instinct-Composable-Stage3-V33C2-PPO-995D-G1-v0"
 stage2m1_task = "Instinct-Composable-Stage2M1-Height-DAgger-995D-G1-v0"
+stage3m1_task = "Instinct-Composable-Stage3M1-PPO-995D-G1-v0"
+if args_cli.stage3m1_c2_checkpoint and (args_cli.task != stage3m1_task or args_cli.resume):
+    parser.error("--stage3m1_c2_checkpoint is only used when initializing a new Stage 3M.1 run.")
+if args_cli.task == stage3m1_task and not (args_cli.resume or args_cli.init_checkpoint):
+    parser.error("Pass --init_checkpoint with the 2M.1 student or --resume with a 3M.1 checkpoint.")
 if args_cli.task != stage2m1_task and any(
     key.startswith("stage2m1_") and val is not None for key, val in vars(args_cli).items()
 ):
@@ -283,7 +289,7 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
     if agent_cfg.resume:
         # A joint ablation's run name may contain literal Hydra lists, e.g.
         # [0.20,0.35,0.45]. Isaac's fallback treats both names as regexes.
-        if (joint_task or args_cli.task in (stage2m1_task, stage4a_task, stage4a1_task, *stage5a_tasks)) and os.path.isfile(
+        if (joint_task or args_cli.task in (stage2m1_task, stage3m1_task, stage4a_task, stage4a1_task, *stage5a_tasks)) and os.path.isfile(
                 os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)):
             resume_path = os.path.join(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
         elif os.path.isabs(agent_cfg.load_run):
@@ -292,7 +298,12 @@ def main(env_cfg: ManagerBasedRLEnvCfg | DirectRLEnvCfg | DirectMARLEnvCfg, agen
             )
         else:
             resume_path = get_checkpoint_path(log_root_path, agent_cfg.load_run, agent_cfg.load_checkpoint)
-    if args_cli.task == stage2m1_task:
+    if args_cli.task == stage3m1_task:
+        from instinct_rl.composable_parkour.stage3m1_config import configure_stage3m1
+
+        configure_stage3m1(env_cfg, agent_cfg, c2_path=args_cli.stage3m1_c2_checkpoint,
+                           resume=resume_path if agent_cfg.resume else None, overrides=hydra_args)
+    elif args_cli.task == stage2m1_task:
         from instinct_rl.composable_parkour.stage2m1_config import configure_stage2m1
 
         configure_stage2m1(env_cfg, agent_cfg, args_cli, resume_path if agent_cfg.resume else None)

@@ -5,6 +5,17 @@ import gymnasium as gym
 from . import agents
 
 task_entry = "instinctlab.tasks.shadowing.perceptive.config.g1"
+for suffix, cfg_suffix, runner in (("", "", "Stage3M1RunnerCfg"), ("-Play", "_PLAY", "Stage3M1PlayRunnerCfg")):
+    gym.register(
+        id=f"Instinct-Composable-Stage3M1-PPO-995D-G1{suffix}-v0",
+        entry_point=f"{task_entry}.composable_stage3m1_cfg:ComposableStage3M1Env",
+        disable_env_checker=True,
+        kwargs={
+            "env_cfg_entry_point": f"{task_entry}.composable_stage3m1_cfg:ComposableStage3M1EnvCfg{cfg_suffix}",
+            "instinct_rl_cfg_entry_point": f"{agents.__name__}.instinct_rl_stage3m1_cfg:{runner}",
+        },
+    )
+
 for suffix, cfg_suffix, runner in (("", "", "Stage2M1RunnerCfg"), ("-Play", "_PLAY", "Stage2M1PlayRunnerCfg")):
     gym.register(
         id=f"Instinct-Composable-Stage2M1-Height-DAgger-995D-G1{suffix}-v0",

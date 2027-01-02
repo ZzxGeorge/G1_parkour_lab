@@ -49,6 +49,7 @@ from .composable_v321_ppo import ComposableV321PPO
 from .composable_v33a1_ppo import ComposableV33A1PPO
 from .composable_v33b_ppo import ComposableV33BPPO
 from .composable_v33c2_ppo import ComposableV33C2PPO
+from .composable_stage3m1_ppo import ComposableStage3M1PPO
 from .composable_depth_stage5a_ppo import ComposableDepthStage5APPO
 from .composable_depth_stage5a1_ppo import ComposableDepthStage5A1PPO
 from .tppo import TPPO
@@ -82,6 +83,7 @@ __all__ = [
     "ComposableV33A1PPO",
     "ComposableV33BPPO",
     "ComposableV33C2PPO",
+    "ComposableStage3M1PPO",
     "ComposableDepthStage5APPO",
     "ComposableDepthStage5A1PPO",
     "TPPO",

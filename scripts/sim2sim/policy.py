@@ -62,13 +62,14 @@ def load_height_policy(path: Path) -> Callable[[np.ndarray], np.ndarray]:
     return _load_actor(path, STUDENT_DIM, _check_height_contract)
 
 
-def _load_actor(path, obs_dim, check_contract):
+def height_actor(state):
+    """Batched inference for paired Isaac evaluation with the same weights as the player."""
+    _check_height_contract(state)
+    return _frozen_actor(state, STUDENT_DIM)
+
+
+def _frozen_actor(state, obs_dim):
     """Both routes use the same ELU MLP, linear action head and policy RMS."""
-    path = Path(path).expanduser()
-    if not path.is_file():
-        raise FileNotFoundError(f"Missing policy checkpoint: {path}")
-    state = torch.load(path, map_location="cpu", weights_only=True)
-    check_contract(state)
     model = state.get("model_state_dict")
     stats = state.get("policy_normalizer_state_dict")
     if not isinstance(model, dict) or not isinstance(stats, dict):
@@ -88,21 +89,29 @@ def _load_actor(path, obs_dim, check_contract):
         raise ValueError("Non-finite actor weights or normalization statistics.")
     if (normalizer.std < 0).any():
         raise ValueError("Negative policy normalization standard deviation.")
-    actor.requires_grad_(False).eval()
-    normalizer.eval()
+    return torch.nn.Sequential(normalizer, actor).requires_grad_(False).eval()
+
+
+def _load_actor(path, obs_dim, check_contract):
+    path = Path(path).expanduser()
+    if not path.is_file():
+        raise FileNotFoundError(f"Missing policy checkpoint: {path}")
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    check_contract(state)
+    policy = _frozen_actor(state, obs_dim)
 
     @torch.inference_mode()
     def predict(observation: np.ndarray) -> np.ndarray:
         raw = np.array(observation, dtype=np.float32, copy=True, order="C")
         if raw.shape != (obs_dim,) or not np.isfinite(raw).all():
             raise ValueError(f"Expected one finite observation of shape ({obs_dim},).")
-        action = actor(normalizer(torch.from_numpy(raw)[None]))[0].numpy()
+        action = policy(torch.from_numpy(raw)[None])[0].numpy()
         if not np.isfinite(action).all():
             raise ValueError("Policy returned a non-finite joint action.")
         return action
 
     # Keep legacy player limits for older policies, including V3.1 comparisons.
-    if state.get("stage2m1_version") == 1 or any(
+    if state.get("stage2m1_version") == 1 or state.get("stage3m1_version") == 1 or any(
         state.get(f"stage3_{version}_version") == 1 for version in ("v32", "v321", "v33a1", "v33b", "v33c2")
     ):
         predict.max_forward = 1.2

@@ -512,8 +512,16 @@ class OnPolicyRunner:
         if sum(sources) > 1:
             raise ValueError("Choose a single checkpoint migration source.")
         migrating = any(sources)
+        if self.cfg.get("stage3m1_student_only"):
+            from instinct_rl.algorithms.composable_stage3m1_ppo import validate_play_student
+            from instinct_rl.utils.student_checkpoint import initialize_student
+
+            initialize_student(self.alg.actor_critic, self.normalizers.get("policy"), path,
+                               self.cfg["student_obs_schema"], schema_validator=validate_play_student)
+            return
         # Keep the full visual training snapshot off GPU until each module copies its own state.
-        load_cpu = migrating or hasattr(self.alg, "initialize_stage5a") or hasattr(self.alg, "initialize_stage4a1")
+        load_cpu = migrating or any(hasattr(self.alg, "initialize_" + name)
+                                    for name in ("stage5a", "stage4a1", "stage3m1"))
         loaded_dict = torch.load(path, weights_only=True, map_location="cpu" if load_cpu else None)
         if finetune_from_v31:
             loaded_dict = self.alg.import_v31(loaded_dict, path)
@@ -579,7 +587,9 @@ class OnPolicyRunner:
             schema_validator=getattr(self.alg, "student_schema_validator", None),
         )
         self.cfg["init_checkpoint"] = source
-        if hasattr(self.alg, "initialize_action_reference"):
+        if hasattr(self.alg, "initialize_stage3m1"):
+            self.alg.initialize_stage3m1(source)
+        elif hasattr(self.alg, "initialize_action_reference"):
             self.alg.initialize_action_reference()
         print(f"[PPO init] Initialized actor (including encoders) + policy normalizer from {source}; "
               "fresh critic/optimizer/exploration std.")

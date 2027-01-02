@@ -12,6 +12,7 @@ class ComposableV32PPO(ComposableV31PPO):
     checkpoint_key = "stage3_v32_version"
     checkpoint_name = "Stage 3 V3.2"
     source_fields = ("v31_source",)
+    group_names = "LOCO/UP/DOWN"
     switches = ComposableV31PPO.switches + ("learning_rate",)
 
     def init_storage(self, *args, **kwargs):
@@ -31,18 +32,24 @@ class ComposableV32PPO(ComposableV31PPO):
         self.walk_scene[self.storage.step].copy_(walk_scene(command, self.groups, self.walk_cfg))
         return super().act_with_obs_pack(obs, critic_obs, obs_pack)
 
+    def _walk_bc_error(self, minibatch, error):
+        return error
+
     def compute_losses(self, minibatch):
         losses, parts, stats = super().compute_losses(minibatch)
         scene = self.walk_scene[minibatch.time_ids, minibatch.env_ids]
         valid = minibatch.keep_weights[:, 0]
         error = (self.actor_critic.action_mean - minibatch.keep_actions).square().mean(-1)
-        losses["walk_bc"] = walk_loss(error, valid, scene, self.walk_weights)
+        scaled = self._walk_bc_error(minibatch, error)
+        losses["walk_bc"] = walk_loss(scaled, valid, scene, self.walk_weights)
         stats["Transition/keep/walk_loss"] = losses["walk_bc"].detach() * self.walk_bc_coef
         with torch.no_grad():
             masks = (scene[:, None] == self.scene_ids) * valid[:, None]
             sums = (masks * error[:, None]).sum(0)
             self.walk_totals[0].add_(masks.sum(0))
             self.walk_totals[1].add_(sums)
+            if scaled is not error:
+                sums = (masks * scaled[:, None]).sum(0)
             self.walk_totals[2].add_(sums * self.walk_weights / valid.sum().clamp_min(1.))
         return losses, parts, stats
 
@@ -78,5 +85,5 @@ class ComposableV32PPO(ComposableV31PPO):
         replay = (f"{self.replay.size}/{self.replay_capacity}, frozen={self.replay.frozen}"
                   if self.replay is not None else "disabled")
         source = self.source_fields[-1]
-        print(f"[{self.checkpoint_name}] {source}={getattr(self, source)}, LOCO/UP/DOWN={counts}, lr={self.learning_rate:g}, "
+        print(f"[{self.checkpoint_name}] {source}={getattr(self, source)}, {self.group_names}={counts}, lr={self.learning_rate:g}, "
               f"warmup={self.in_critic_warmup}, levels={levels}, replay={replay}")

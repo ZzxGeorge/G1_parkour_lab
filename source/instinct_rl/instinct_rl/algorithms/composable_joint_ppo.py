@@ -48,13 +48,16 @@ class ComposableJointPPO(ComposableTransitionPPO):
         if not math.isclose(env.unwrapped.step_dt, STEP_DT):
             raise ValueError("Joint training expects 50 Hz control.")
 
+    def _task_groups(self):
+        return self.stage.group.to(self.device), 3
+
     def init_storage(self, num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards=1):
         if num_rewards != 1 or num_actions != 29 or get_subobs_size(obs_format["joint_state"]) != JOINT_STATE_WIDTH:
             raise ValueError("Expected a scalar reward, 29 actions and the Stage 3 joint_state group.")
         super().init_storage(num_envs, num_transitions_per_env, obs_format, num_actions, num_rewards)
-        # Group assignments are fixed. Materialize the three row sets only once.
-        group = self.stage.group.to(self.device)
-        self.rows = tuple((group == i).nonzero(as_tuple=True)[0] for i in range(3))
+        # The same fixed assignments drive GAE normalization, skill BC and replay.
+        self.groups, count = self._task_groups()
+        self.rows = tuple((self.groups == i).nonzero(as_tuple=True)[0] for i in range(count))
         self.totals = torch.zeros(4, device=self.device)
         if self.fusion_checkpoint:
             state = torch.load(Path(self.fusion_checkpoint).expanduser(), map_location="cpu", weights_only=True)

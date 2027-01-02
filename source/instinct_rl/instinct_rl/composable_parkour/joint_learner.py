@@ -34,7 +34,10 @@ def grouped_advantages(storage, rows, enabled):
     raw = storage.returns[:n] - storage.values[:n]
     advantages = storage.advantages[:n]
     stats = {}
-    for name, ids in zip(("loco", "up", "down"), rows, strict=True):
+    names = ("loco", "up", "down")
+    if len(rows) == 5:
+        names += ("step35_up", "step35_down")
+    for name, ids in zip(names, rows, strict=True):
         prefix = "Transition/advantage/" + name + "/"
         stats[prefix + "count"] = n * len(ids)
         if not len(ids):
